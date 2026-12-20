@@ -15,6 +15,9 @@ on:
   push:
     branches:
       - main
+    paths-ignore:
+      - 'altstore-source.json'
+      - 'source.json'
 
 permissions:
   contents: write
@@ -102,10 +105,20 @@ jobs:
       - name: Configure Info.plist, AppIcon, and LaunchScreen
         run: |
           PLIST="ios/App/App/Info.plist"
+          APP_VERSION="2.0.${{ github.run_number }}"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleName PalavraPlay" "$PLIST" || \
+            /usr/libexec/PlistBuddy -c "Add :CFBundleName string PalavraPlay" "$PLIST"
           /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName PalavraPlay" "$PLIST" || \
             /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string PalavraPlay" "$PLIST"
           /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.app.palavraplay" "$PLIST" || true
-          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ github.run_number }}" "$PLIST" || true
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $APP_VERSION" "$PLIST" || \
+            /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $APP_VERSION" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ github.run_number }}" "$PLIST" || \
+            /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string ${{ github.run_number }}" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :MinimumOSVersion 15.0" "$PLIST" || \
+            /usr/libexec/PlistBuddy -c "Add :MinimumOSVersion string 15.0" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :ITSAppUsesNonExemptEncryption false" "$PLIST" || \
+            /usr/libexec/PlistBuddy -c "Add :ITSAppUsesNonExemptEncryption bool false" "$PLIST"
           /usr/libexec/PlistBuddy -c "Delete :UIBackgroundModes" "$PLIST" 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes array" "$PLIST"
           /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes:0 string audio" "$PLIST"
@@ -117,16 +130,19 @@ jobs:
           if [ -n "$ICON_SRC" ] && [ -f "$ICON_SRC" ]; then
             ICON_DIR="ios/App/App/Assets.xcassets/AppIcon.appiconset"
             mkdir -p "$ICON_DIR"
+            sips -s format png -z 120 120 "$ICON_SRC" --out "$ICON_DIR/AppIcon-60@2x.png"
+            sips -s format png -z 180 180 "$ICON_SRC" --out "$ICON_DIR/AppIcon-60@3x.png"
+            sips -s format png -z 152 152 "$ICON_SRC" --out "$ICON_DIR/AppIcon-76@2x.png"
+            sips -s format png -z 167 167 "$ICON_SRC" --out "$ICON_DIR/AppIcon-83.5@2x.png"
             sips -s format png -z 1024 1024 "$ICON_SRC" --out "$ICON_DIR/AppIcon-512@2x.png"
             cat > "$ICON_DIR/Contents.json" << 'JSON'
           {
             "images": [
-              {
-                "filename": "AppIcon-512@2x.png",
-                "idiom": "universal",
-                "platform": "ios",
-                "size": "1024x1024"
-              }
+              { "filename": "AppIcon-60@2x.png", "idiom": "iphone", "scale": "2x", "size": "60x60" },
+              { "filename": "AppIcon-60@3x.png", "idiom": "iphone", "scale": "3x", "size": "60x60" },
+              { "filename": "AppIcon-76@2x.png", "idiom": "ipad", "scale": "2x", "size": "76x76" },
+              { "filename": "AppIcon-83.5@2x.png", "idiom": "ipad", "scale": "2x", "size": "83.5x83.5" },
+              { "filename": "AppIcon-512@2x.png", "idiom": "ios-marketing", "scale": "1x", "size": "1024x1024" }
             ],
             "info": {
               "author": "xcode",
@@ -611,7 +627,7 @@ jobs:
           SWIFT
           xcrun swiftc -parse ios/App/App/AppDelegate.swift || true
 
-      - name: Build and Package IPA (signed if secrets provided, otherwise unsigned)
+      - name: Build and Package IPA (Certificate-signed if secrets exist, otherwise Ad-Hoc signed for AltStore/AltLoad)
         env:
           IOS_BUILD_CERTIFICATE_BASE64: ${{ secrets.IOS_BUILD_CERTIFICATE_BASE64 }}
           IOS_P12_PASSWORD: ${{ secrets.IOS_P12_PASSWORD }}
@@ -623,24 +639,37 @@ jobs:
           cd ios/App
           pod install --repo-update || pod install
 
-          if [ -n "$IOS_BUILD_CERTIFICATE_BASE64" ] && [ -n "$IOS_PROVISION_PROFILE_BASE64" ] && [ -n "$IOS_DEVELOPMENT_TEAM" ]; then
+          if [ -n "$IOS_BUILD_CERTIFICATE_BASE64" ] && [ -n "$IOS_PROVISION_PROFILE_BASE64" ]; then
+            KEYCHAIN_PASS="${IOS_KEYCHAIN_PASSWORD:-palavraplay_temp_keychain}"
             KEYCHAIN_PATH="$RUNNER_TEMP/app-signing.keychain-db"
             CERT_PATH="$RUNNER_TEMP/build_certificate.p12"
             PP_PATH="$RUNNER_TEMP/build_pp.mobileprovision"
+            PP_PLIST="$RUNNER_TEMP/pp.plist"
+
             echo "$IOS_BUILD_CERTIFICATE_BASE64" | base64 --decode > "$CERT_PATH"
             echo "$IOS_PROVISION_PROFILE_BASE64" | base64 --decode > "$PP_PATH"
 
-            security create-keychain -p "$IOS_KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+            security cms -D -i "$PP_PATH" > "$PP_PLIST"
+            PP_UUID=$(/usr/libexec/PlistBuddy -c "Print :UUID" "$PP_PLIST")
+            PP_NAME=$(/usr/libexec/PlistBuddy -c "Print :Name" "$PP_PLIST")
+            TEAM_ID="${IOS_DEVELOPMENT_TEAM:-$(/usr/libexec/PlistBuddy -c 'Print :TeamIdentifier:0' "$PP_PLIST")}"
+
+            security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
             security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
-            security unlock-keychain -p "$IOS_KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+            security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
             security import "$CERT_PATH" -P "$IOS_P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
-            security list-keychain -d user -s "$KEYCHAIN_PATH"
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+            security list-keychain -d user -s "$KEYCHAIN_PATH" login.keychain-db
+
             mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
-            cp "$PP_PATH" ~/Library/MobileDevice/Provisioning\ Profiles/
+            cp "$PP_PATH" ~/Library/MobileDevice/Provisioning\ Profiles/"${PP_UUID}.mobileprovision"
 
             xcodebuild -workspace App.xcworkspace -scheme App -configuration Release -sdk iphoneos \
               -archivePath "$RUNNER_TEMP/App.xcarchive" archive \
-              DEVELOPMENT_TEAM="$IOS_DEVELOPMENT_TEAM"
+              DEVELOPMENT_TEAM="$TEAM_ID" \
+              PRODUCT_BUNDLE_IDENTIFIER="com.app.palavraplay" \
+              CODE_SIGN_STYLE=Manual \
+              PROVISIONING_PROFILE_SPECIFIER="$PP_NAME"
 
             EXPORT_METHOD="${IOS_EXPORT_METHOD:-ad-hoc}"
             cat > "$RUNNER_TEMP/ExportOptions.plist" << PLIST
@@ -648,7 +677,14 @@ jobs:
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0"><dict>
             <key>method</key><string>${EXPORT_METHOD}</string>
-            <key>teamID</key><string>${IOS_DEVELOPMENT_TEAM}</string>
+            <key>teamID</key><string>${TEAM_ID}</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>compileBitcode</key><false/>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>com.app.palavraplay</key>
+              <string>${PP_UUID}</string>
+            </dict>
           </dict></plist>
           PLIST
 
@@ -657,6 +693,7 @@ jobs:
               -exportPath "$RUNNER_TEMP/export"
             IPA_OUT=$(ls "$RUNNER_TEMP/export/"*.ipa | head -n 1)
             cp "$IPA_OUT" "$GITHUB_WORKSPACE/PalavraPlay.ipa"
+            echo "SIGN_MODE=certificate" >> "$GITHUB_ENV"
           else
             xcodebuild -workspace App.xcworkspace -scheme App -configuration Release -sdk iphoneos \
               -derivedDataPath "$RUNNER_TEMP/DerivedData" \
@@ -667,34 +704,175 @@ jobs:
 
             mkdir -p "$RUNNER_TEMP/Payload"
             cp -R "$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/App.app" "$RUNNER_TEMP/Payload/"
+
+            # Apply Ad-Hoc Mach-O code signature so AltStore, AltLoad, SideStore, and ESign parse LC_CODE_SIGNATURE cleanly
+            if [ -d "$RUNNER_TEMP/Payload/App.app/Frameworks" ]; then
+              find "$RUNNER_TEMP/Payload/App.app/Frameworks" \( -name "*.framework" -o -name "*.dylib" \) -exec codesign --force --sign - --timestamp=none {} \;
+            fi
+            codesign --force --sign - --timestamp=none --generate-entitlement-der "$RUNNER_TEMP/Payload/App.app"
+            codesign -dvvv "$RUNNER_TEMP/Payload/App.app" || true
+
             cd "$RUNNER_TEMP"
-            ditto -c -k --sequesterRsrc --keepParent Payload "$GITHUB_WORKSPACE/PalavraPlay-unsigned.ipa"
+            ditto -c -k --sequesterRsrc --keepParent Payload "$GITHUB_WORKSPACE/PalavraPlay.ipa"
+            echo "SIGN_MODE=adhoc" >> "$GITHUB_ENV"
           fi
 
       - name: Validate IPA archive
         run: |
-          IPA_FILE=$(ls PalavraPlay*.ipa | head -n 1)
+          IPA_FILE="$GITHUB_WORKSPACE/PalavraPlay.ipa"
           test -s "$IPA_FILE"
-          unzip -t "$IPA_FILE"
-          unzip -l "$IPA_FILE" | head -n 40
+          unzip -t "$IPA_FILE" >/dev/null
           TMP_CHK="$RUNNER_TEMP/ipa-check"
           rm -rf "$TMP_CHK" && mkdir -p "$TMP_CHK"
           unzip -q "$IPA_FILE" -d "$TMP_CHK"
           test -f "$TMP_CHK/Payload/App.app/Info.plist"
           /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$TMP_CHK/Payload/App.app/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$TMP_CHK/Payload/App.app/Info.plist"
           test -x "$TMP_CHK/Payload/App.app/App"
           test -f "$TMP_CHK/Payload/App.app/public/index.html"
+          codesign -dv "$TMP_CHK/Payload/App.app"
 
-      - name: Publish Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ios-v${{ github.run_number }}
-          name: PalavraPlay iOS v${{ github.run_number }}
-          files: PalavraPlay*.ipa
-          make_latest: "true"
+      - name: Generate AltStore & AltLoad Source JSON
+        env:
+          GH_REPO: ${{ github.repository }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          node << 'NODE'
+          const fs = require('fs');
+          const crypto = require('crypto');
+
+          const repo = process.env.GH_REPO;
+          const runNum = String(process.env.RUN_NUMBER || '1');
+          const version = `2.0.${runNum}`;
+          const signMode = process.env.SIGN_MODE || 'adhoc';
+          const ipaPath = 'PalavraPlay.ipa';
+          const stat = fs.statSync(ipaPath);
+          const buf = fs.readFileSync(ipaPath);
+          const sha256 = crypto.createHash('sha256').update(buf).digest('hex');
+          const nowIso = new Date().toISOString();
+          const tag = `ios-v${runNum}`;
+          const downloadURL = `https://github.com/${repo}/releases/download/${tag}/PalavraPlay.ipa`;
+          const iconURL = `https://raw.githubusercontent.com/${repo}/main/public/icon.png`;
+          const headerURL = `https://raw.githubusercontent.com/${repo}/main/public/pwa-512x512.png`;
+
+          const releaseDesc =
+            signMode === 'certificate'
+              ? `Versão ${version} (Build #${runNum}) · Pré-assinado com certificado Apple para instalação direta via AltStore e AltLoad.`
+              : `Versão ${version} (Build #${runNum}) · Assinatura Ad-Hoc compatível com AltStore, AltLoad e SideStore.`;
+
+          let prevVersions = [];
+          try {
+            const existing = JSON.parse(fs.readFileSync('altstore-source.json', 'utf8'));
+            if (Array.isArray(existing?.apps?.[0]?.versions)) {
+              prevVersions = existing.apps[0].versions.filter((v) => v && v.version !== version).slice(0, 9);
+            }
+          } catch {}
+
+          const latestVersionEntry = {
+            version,
+            buildVersion: runNum,
+            date: nowIso,
+            localizedDescription: releaseDesc,
+            downloadURL,
+            size: stat.size,
+            minOSVersion: '15.0',
+            sha256,
+          };
+
+          const sourceJson = {
+            name: 'PalavraPlay',
+            identifier: 'com.app.palavraplay.source',
+            subtitle: 'Streaming Cristão & Evangélico',
+            description: 'Fonte oficial do PalavraPlay compatível com AltStore e AltLoad. Feito para cristãos · Sem fins lucrativos.',
+            iconURL,
+            headerURL,
+            website: `https://github.com/${repo}`,
+            tintColor: '#D4A853',
+            featuredApps: ['com.app.palavraplay'],
+            apps: [
+              {
+                name: 'PalavraPlay',
+                bundleIdentifier: 'com.app.palavraplay',
+                developerName: 'PalavraPlay',
+                subtitle: 'Streaming 100% Cristão & Evangélico',
+                localizedDescription:
+                  'Louvor, adoração, estudos bíblicos, pregações, devocionais e rádio cristã com reprodução contínua em segundo plano e modo vídeo. Versão 2.0.0 · Feito para cristãos · Sem fins lucrativos.',
+                iconURL,
+                tintColor: '#D4A853',
+                category: 'entertainment',
+                screenshotURLs: [headerURL],
+                version,
+                versionDate: nowIso,
+                versionDescription: releaseDesc,
+                downloadURL,
+                size: stat.size,
+                versions: [latestVersionEntry, ...prevVersions],
+                appPermissions: {
+                  entitlements: [],
+                  privacy: {
+                    UIBackgroundModes: 'Reprodução contínua de áudio cristão em segundo plano.',
+                  },
+                },
+              },
+            ],
+            news: [
+              {
+                title: `PalavraPlay ${version}`,
+                identifier: `palavraplay-${tag}`,
+                caption: releaseDesc,
+                date: nowIso,
+                tintColor: '#D4A853',
+                appID: 'com.app.palavraplay',
+                notify: true,
+              },
+            ],
+          };
+
+          const serialized = JSON.stringify(sourceJson, null, 2) + '\n';
+          fs.writeFileSync('altstore-source.json', serialized);
+          fs.writeFileSync('source.json', serialized);
+          NODE
+
+      - name: Publish Versioned Release & Update ios-latest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="ios-v${{ github.run_number }}"
+          if [ "${SIGN_MODE:-adhoc}" = "certificate" ]; then
+            NOTES="Build #${{ github.run_number }} (Pré-assinado via Certificado Apple)"
+          else
+            NOTES="Build #${{ github.run_number }} (Ad-Hoc para AltStore / AltLoad)"
+          fi
+          gh release create "$TAG" PalavraPlay.ipa altstore-source.json source.json \
+            --title "PalavraPlay iOS v2.0.${{ github.run_number }}" \
+            --notes "$NOTES" \
+            --latest || \
+          gh release upload "$TAG" PalavraPlay.ipa altstore-source.json source.json --clobber
+
+          if ! gh release view ios-latest >/dev/null 2>&1; then
+            gh release create ios-latest PalavraPlay.ipa altstore-source.json source.json \
+              --title "PalavraPlay iOS Latest (AltStore / AltLoad)" \
+              --notes "$NOTES"
+          else
+            gh release upload ios-latest PalavraPlay.ipa altstore-source.json source.json --clobber
+          fi
+
+      - name: Commit updated AltStore & AltLoad source JSON
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add altstore-source.json source.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(ios): update AltStore & AltLoad source v2.0.${{ github.run_number }} [skip ci]"
+            git pull --rebase origin main || true
+            git push origin HEAD:main || true
+          fi
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:
           name: PalavraPlay-iOS-IPA
-          path: PalavraPlay*.ipa
+          path: |
+            PalavraPlay.ipa
+            altstore-source.json
+            source.json

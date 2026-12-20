@@ -1,0 +1,40 @@
+{
+  "name": "PalavraPlay",
+  "identifier": "com.app.palavraplay.source",
+  "subtitle": "Streaming Cristão & Evangélico",
+  "description": "Fonte oficial do PalavraPlay compatível com AltStore e AltLoad. Feito para cristãos · Sem fins lucrativos.",
+  "iconURL": "/icon.png",
+  "headerURL": "/pwa-512x512.png",
+  "tintColor": "#D4A853",
+  "featuredApps": [
+    "com.app.palavraplay"
+  ],
+  "apps": [
+    {
+      "name": "PalavraPlay",
+      "bundleIdentifier": "com.app.palavraplay",
+      "developerName": "PalavraPlay",
+      "subtitle": "Streaming 100% Cristão & Evangélico",
+      "localizedDescription": "Louvor, adoração, estudos bíblicos, pregações, devocionais e rádio cristã com reprodução contínua em segundo plano e modo vídeo. Versão 2.0.0 · Feito para cristãos · Sem fins lucrativos.",
+      "iconURL": "/icon.png",
+      "tintColor": "#D4A853",
+      "category": "entertainment",
+      "screenshotURLs": [
+        "/pwa-512x512.png"
+      ],
+      "version": "2.0.0",
+      "versionDate": "2026-12-20T00:00:00Z",
+      "versionDescription": "Será preenchido automaticamente com a URL e tamanho reais do .ipa quando o workflow Build iOS IPA rodar no GitHub.",
+      "downloadURL": "",
+      "size": 0,
+      "versions": [],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "UIBackgroundModes": "Reprodução contínua de áudio cristão em segundo plano."
+        }
+      }
+    }
+  ],
+  "news": []
+}
