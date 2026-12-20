@@ -134,19 +134,16 @@ jobs:
           if [ -n "$ICON_SRC" ] && [ -f "$ICON_SRC" ]; then
             ICON_DIR="ios/App/App/Assets.xcassets/AppIcon.appiconset"
             mkdir -p "$ICON_DIR"
-            sips -s format png -z 120 120 "$ICON_SRC" --out "$ICON_DIR/AppIcon-60@2x.png"
-            sips -s format png -z 180 180 "$ICON_SRC" --out "$ICON_DIR/AppIcon-60@3x.png"
-            sips -s format png -z 152 152 "$ICON_SRC" --out "$ICON_DIR/AppIcon-76@2x.png"
-            sips -s format png -z 167 167 "$ICON_SRC" --out "$ICON_DIR/AppIcon-83.5@2x.png"
             sips -s format png -z 1024 1024 "$ICON_SRC" --out "$ICON_DIR/AppIcon-512@2x.png"
             cat > "$ICON_DIR/Contents.json" << 'JSON'
           {
             "images": [
-              { "filename": "AppIcon-60@2x.png", "idiom": "iphone", "scale": "2x", "size": "60x60" },
-              { "filename": "AppIcon-60@3x.png", "idiom": "iphone", "scale": "3x", "size": "60x60" },
-              { "filename": "AppIcon-76@2x.png", "idiom": "ipad", "scale": "2x", "size": "76x76" },
-              { "filename": "AppIcon-83.5@2x.png", "idiom": "ipad", "scale": "2x", "size": "83.5x83.5" },
-              { "filename": "AppIcon-512@2x.png", "idiom": "ios-marketing", "scale": "1x", "size": "1024x1024" }
+              {
+                "filename": "AppIcon-512@2x.png",
+                "idiom": "universal",
+                "platform": "ios",
+                "size": "1024x1024"
+              }
             ],
             "info": {
               "author": "xcode",
@@ -156,17 +153,23 @@ jobs:
           JSON
           fi
 
-          # AMOLED black launch screen
+          # AMOLED black launch screen with valid Xcode Interface Builder dependencies
           cat > ios/App/App/Base.lproj/LaunchScreen.storyboard << 'XML'
           <?xml version="1.0" encoding="UTF-8"?>
           <document type="com.apple.InterfaceBuilder3.CocoaTouch.Storyboard.XIB" version="3.0" toolsVersion="21507" targetRuntime="iOS.CocoaTouch" propertyAccessControl="none" useAutolayout="YES" launchScreen="YES" useTraitCollections="YES" useSafeAreas="YES" colorMatched="YES" initialViewController="01J-lp-oVM">
             <device id="retina6_1" orientation="portrait" appearance="dark"/>
+            <dependencies>
+              <deployment identifier="iOS"/>
+              <plugIn identifier="com.apple.InterfaceBuilder.IBCocoaTouchPlugin" version="21507"/>
+              <capability name="documents saved in the Xcode 8 format" minToolsVersion="8.0"/>
+            </dependencies>
             <scenes>
               <scene sceneID="EHf-IW-A2E">
                 <objects>
                   <viewController id="01J-lp-oVM" sceneMemberID="viewController">
                     <view key="view" contentMode="scaleToFill" id="Ze5-6b-2t3">
                       <rect key="frame" x="0.0" y="0.0" width="414" height="896"/>
+                      <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                       <color key="backgroundColor" white="0.0" alpha="1" colorSpace="custom" customColorSpace="genericGamma22GrayColorSpace"/>
                     </view>
                   </viewController>
@@ -629,7 +632,7 @@ jobs:
               }
           }
           SWIFT
-          xcrun swiftc -parse ios/App/App/AppDelegate.swift || true
+          xcrun swiftc -parse ios/App/App/AppDelegate.swift
 
       - name: Build and Package IPA (Certificate-signed if secrets exist, otherwise Ad-Hoc signed for AltStore/AltLoad)
         env:
@@ -641,7 +644,7 @@ jobs:
           IOS_EXPORT_METHOD: ${{ secrets.IOS_EXPORT_METHOD }}
         run: |
           cd ios/App
-          pod install --repo-update || pod install
+          pod install
 
           if [ -n "$IOS_BUILD_CERTIFICATE_BASE64" ] && [ -n "$IOS_PROVISION_PROFILE_BASE64" ]; then
             KEYCHAIN_PASS="${IOS_KEYCHAIN_PASSWORD:-palavraplay_temp_keychain}"
@@ -699,10 +702,16 @@ jobs:
             cp "$IPA_OUT" "$GITHUB_WORKSPACE/PalavraPlay.ipa"
             echo "SIGN_MODE=certificate" >> "$GITHUB_ENV"
           else
+            APP_VERSION="2.0.${{ github.run_number }}"
             xcodebuild -workspace App.xcworkspace -scheme App -configuration Release -sdk iphoneos \
               -derivedDataPath "$RUNNER_TEMP/DerivedData" \
               CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
               EXPANDED_CODE_SIGN_IDENTITY="" CODE_SIGN_IDENTITY="" \
+              DEVELOPMENT_TEAM="" PROVISIONING_PROFILE_SPECIFIER="" \
+              PRODUCT_BUNDLE_IDENTIFIER="com.app.palavraplay" \
+              IPHONEOS_DEPLOYMENT_TARGET=15.0 \
+              MARKETING_VERSION="$APP_VERSION" \
+              CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
               ENABLE_USER_SCRIPT_SANDBOXING=NO \
               build
 
@@ -713,11 +722,11 @@ jobs:
             if [ -d "$RUNNER_TEMP/Payload/App.app/Frameworks" ]; then
               find "$RUNNER_TEMP/Payload/App.app/Frameworks" \( -name "*.framework" -o -name "*.dylib" \) -exec codesign --force --sign - --timestamp=none {} \;
             fi
-            codesign --force --sign - --timestamp=none --generate-entitlement-der "$RUNNER_TEMP/Payload/App.app"
+            codesign --force --sign - --timestamp=none "$RUNNER_TEMP/Payload/App.app"
             codesign -dvvv "$RUNNER_TEMP/Payload/App.app" || true
 
             cd "$RUNNER_TEMP"
-            ditto -c -k --sequesterRsrc --keepParent Payload "$GITHUB_WORKSPACE/PalavraPlay.ipa"
+            zip -qry "$GITHUB_WORKSPACE/PalavraPlay.ipa" Payload
             echo "SIGN_MODE=adhoc" >> "$GITHUB_ENV"
           fi
 
@@ -886,8 +895,8 @@ jobs:
           git add altstore-source.json source.json
           if ! git diff --cached --quiet; then
             git commit -m "chore(ios): update AltStore & AltLoad source v2.0.${{ github.run_number }} [skip ci]"
-            git pull --rebase origin "$BRANCH" || true
-            git push origin "HEAD:${BRANCH}"
+            git pull --rebase -X theirs origin "$BRANCH" || { git rebase --abort || true; }
+            git push origin "HEAD:${BRANCH}" || echo "WARNING: could not push source JSON to ${BRANCH}; release assets are already updated"
           fi
 
       - name: Upload Artifact
