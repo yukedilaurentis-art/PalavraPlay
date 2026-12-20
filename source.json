@@ -3,8 +3,9 @@
   "identifier": "com.app.palavraplay.source",
   "subtitle": "Streaming Cristão & Evangélico",
   "description": "Fonte oficial do PalavraPlay compatível com AltStore e AltLoad. Feito para cristãos · Sem fins lucrativos.",
-  "iconURL": "https://ais-pre-bqsukpwflojnubdkodl4rr-649662517577.us-east1.run.app/icon.png",
-  "headerURL": "https://ais-pre-bqsukpwflojnubdkodl4rr-649662517577.us-east1.run.app/pwa-512x512.png",
+  "iconURL": "https://raw.githubusercontent.com/yukedilaurentis-art/PalavraPlay/main/public/icon.png",
+  "headerURL": "https://raw.githubusercontent.com/yukedilaurentis-art/PalavraPlay/main/public/pwa-512x512.png",
+  "website": "https://github.com/yukedilaurentis-art/PalavraPlay",
   "tintColor": "#D4A853",
   "featuredApps": [
     "com.app.palavraplay"
@@ -16,29 +17,30 @@
       "developerName": "PalavraPlay",
       "subtitle": "Streaming 100% Cristão & Evangélico",
       "localizedDescription": "Louvor, adoração, estudos bíblicos, pregações, devocionais e rádio cristã com reprodução contínua em segundo plano e modo vídeo. Versão 2.0.0 · Feito para cristãos · Sem fins lucrativos.",
-      "iconURL": "https://ais-pre-bqsukpwflojnubdkodl4rr-649662517577.us-east1.run.app/icon.png",
+      "iconURL": "https://raw.githubusercontent.com/yukedilaurentis-art/PalavraPlay/main/public/icon.png",
       "tintColor": "#D4A853",
       "category": "entertainment",
       "screenshots": [
-        "https://ais-pre-bqsukpwflojnubdkodl4rr-649662517577.us-east1.run.app/pwa-512x512.png"
+        "https://raw.githubusercontent.com/yukedilaurentis-art/PalavraPlay/main/public/pwa-512x512.png"
       ],
       "screenshotURLs": [
-        "https://ais-pre-bqsukpwflojnubdkodl4rr-649662517577.us-east1.run.app/pwa-512x512.png"
+        "https://raw.githubusercontent.com/yukedilaurentis-art/PalavraPlay/main/public/pwa-512x512.png"
       ],
-      "version": "2.0.0",
-      "versionDate": "2026-12-20T00:00:00Z",
-      "versionDescription": "Aguardando a primeira compilação do workflow Build iOS IPA no GitHub Actions para preencher o link real do .ipa.",
-      "downloadURL": "https://github.com/palavraplay/palavraplay/releases/latest/download/PalavraPlay.ipa",
-      "size": 15000000,
+      "version": "2.0.5",
+      "versionDate": "2026-12-20T19:31:14Z",
+      "versionDescription": "Versão 2.0.5 (Build #5) · Assinatura Ad-Hoc compatível com AltStore, AltLoad e SideStore.",
+      "downloadURL": "https://github.com/yukedilaurentis-art/PalavraPlay/releases/download/ios-v5/PalavraPlay.ipa",
+      "size": 4178602,
       "versions": [
         {
-          "version": "2.0.0",
-          "buildVersion": "1",
-          "date": "2026-12-20T00:00:00Z",
-          "localizedDescription": "Aguardando a primeira compilação do workflow Build iOS IPA no GitHub Actions.",
-          "downloadURL": "https://github.com/palavraplay/palavraplay/releases/latest/download/PalavraPlay.ipa",
-          "size": 15000000,
-          "minOSVersion": "15.0"
+          "version": "2.0.5",
+          "buildVersion": "5",
+          "date": "2026-12-20T19:31:14Z",
+          "localizedDescription": "Versão 2.0.5 (Build #5) · Assinatura Ad-Hoc compatível com AltStore, AltLoad e SideStore.",
+          "downloadURL": "https://github.com/yukedilaurentis-art/PalavraPlay/releases/download/ios-v5/PalavraPlay.ipa",
+          "size": 4178602,
+          "minOSVersion": "15.0",
+          "sha256": "cd17cf0bd0511f5dc357f80e15f6d48122b4a0a335237f7d8d52007c507340e5"
         }
       ],
       "appPermissions": {
@@ -47,5 +49,15 @@
       }
     }
   ],
-  "news": []
+  "news": [
+    {
+      "title": "PalavraPlay 2.0.5",
+      "identifier": "palavraplay-ios-v5",
+      "caption": "Versão 2.0.5 (Build #5) · Assinatura Ad-Hoc compatível com AltStore, AltLoad e SideStore.",
+      "date": "2026-12-20T19:31:14Z",
+      "tintColor": "#D4A853",
+      "appID": "com.app.palavraplay",
+      "notify": true
+    }
+  ]
 }
