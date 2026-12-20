@@ -742,7 +742,7 @@ jobs:
           GH_BRANCH: ${{ github.ref_name }}
           RUN_NUMBER: ${{ github.run_number }}
         run: |
-          node << 'NODE'
+          node --input-type=commonjs << 'NODE'
           const fs = require('fs');
           const crypto = require('crypto');
 

@@ -5,6 +5,10 @@ on:
   push:
     branches:
       - main
+      - master
+    paths-ignore:
+      - 'altstore-source.json'
+      - 'source.json'
 
 permissions:
   contents: write
