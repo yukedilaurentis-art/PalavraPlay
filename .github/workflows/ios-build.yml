@@ -15,6 +15,7 @@ on:
   push:
     branches:
       - main
+      - master
     paths-ignore:
       - 'altstore-source.json'
       - 'source.json'
@@ -30,6 +31,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
@@ -735,6 +739,7 @@ jobs:
       - name: Generate AltStore & AltLoad Source JSON
         env:
           GH_REPO: ${{ github.repository }}
+          GH_BRANCH: ${{ github.ref_name }}
           RUN_NUMBER: ${{ github.run_number }}
         run: |
           node << 'NODE'
@@ -742,6 +747,7 @@ jobs:
           const crypto = require('crypto');
 
           const repo = process.env.GH_REPO;
+          const branch = process.env.GH_BRANCH || 'main';
           const runNum = String(process.env.RUN_NUMBER || '1');
           const version = `2.0.${runNum}`;
           const signMode = process.env.SIGN_MODE || 'adhoc';
@@ -749,11 +755,12 @@ jobs:
           const stat = fs.statSync(ipaPath);
           const buf = fs.readFileSync(ipaPath);
           const sha256 = crypto.createHash('sha256').update(buf).digest('hex');
-          const nowIso = new Date().toISOString();
+          // AltStore / SideStore / AltLoad Swift ISO8601DateFormatter fails if milliseconds (.000Z) are present
+          const nowIso = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
           const tag = `ios-v${runNum}`;
           const downloadURL = `https://github.com/${repo}/releases/download/${tag}/PalavraPlay.ipa`;
-          const iconURL = `https://raw.githubusercontent.com/${repo}/main/public/icon.png`;
-          const headerURL = `https://raw.githubusercontent.com/${repo}/main/public/pwa-512x512.png`;
+          const iconURL = `https://raw.githubusercontent.com/${repo}/${branch}/public/icon.png`;
+          const headerURL = `https://raw.githubusercontent.com/${repo}/${branch}/public/pwa-512x512.png`;
 
           const releaseDesc =
             signMode === 'certificate'
@@ -764,7 +771,21 @@ jobs:
           try {
             const existing = JSON.parse(fs.readFileSync('altstore-source.json', 'utf8'));
             if (Array.isArray(existing?.apps?.[0]?.versions)) {
-              prevVersions = existing.apps[0].versions.filter((v) => v && v.version !== version).slice(0, 9);
+              prevVersions = existing.apps[0].versions
+                .filter(
+                  (v) =>
+                    v &&
+                    v.version &&
+                    v.version !== version &&
+                    Number(v.size) > 0 &&
+                    /^https?:\/\//.test(String(v.downloadURL || '')) &&
+                    !String(v.downloadURL || '').includes('/palavraplay/palavraplay/')
+                )
+                .map((v) => ({
+                  ...v,
+                  date: String(v.date || nowIso).replace(/\.\d{3}Z$/, 'Z'),
+                }))
+                .slice(0, 9);
             }
           } catch {}
 
@@ -800,6 +821,7 @@ jobs:
                 iconURL,
                 tintColor: '#D4A853',
                 category: 'entertainment',
+                screenshots: [headerURL],
                 screenshotURLs: [headerURL],
                 version,
                 versionDate: nowIso,
@@ -809,9 +831,7 @@ jobs:
                 versions: [latestVersionEntry, ...prevVersions],
                 appPermissions: {
                   entitlements: [],
-                  privacy: {
-                    UIBackgroundModes: 'Reprodução contínua de áudio cristão em segundo plano.',
-                  },
+                  privacy: {},
                 },
               },
             ],
@@ -852,20 +872,22 @@ jobs:
           if ! gh release view ios-latest >/dev/null 2>&1; then
             gh release create ios-latest PalavraPlay.ipa altstore-source.json source.json \
               --title "PalavraPlay iOS Latest (AltStore / AltLoad)" \
-              --notes "$NOTES"
+              --notes "$NOTES" \
+              --latest=false
           else
             gh release upload ios-latest PalavraPlay.ipa altstore-source.json source.json --clobber
           fi
 
       - name: Commit updated AltStore & AltLoad source JSON
         run: |
+          BRANCH="${GITHUB_REF_NAME:-main}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add altstore-source.json source.json
           if ! git diff --cached --quiet; then
             git commit -m "chore(ios): update AltStore & AltLoad source v2.0.${{ github.run_number }} [skip ci]"
-            git pull --rebase origin main || true
-            git push origin HEAD:main || true
+            git pull --rebase origin "$BRANCH" || true
+            git push origin "HEAD:${BRANCH}"
           fi
 
       - name: Upload Artifact

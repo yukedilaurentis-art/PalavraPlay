@@ -3,8 +3,8 @@
   "identifier": "com.app.palavraplay.source",
   "subtitle": "Streaming Cristão & Evangélico",
   "description": "Fonte oficial do PalavraPlay compatível com AltStore e AltLoad. Feito para cristãos · Sem fins lucrativos.",
-  "iconURL": "/icon.png",
-  "headerURL": "/pwa-512x512.png",
+  "iconURL": "https://ais-pre-bqsukpwflojnubdkodl4rr-649662517577.us-east1.run.app/icon.png",
+  "headerURL": "https://ais-pre-bqsukpwflojnubdkodl4rr-649662517577.us-east1.run.app/pwa-512x512.png",
   "tintColor": "#D4A853",
   "featuredApps": [
     "com.app.palavraplay"
@@ -16,23 +16,34 @@
       "developerName": "PalavraPlay",
       "subtitle": "Streaming 100% Cristão & Evangélico",
       "localizedDescription": "Louvor, adoração, estudos bíblicos, pregações, devocionais e rádio cristã com reprodução contínua em segundo plano e modo vídeo. Versão 2.0.0 · Feito para cristãos · Sem fins lucrativos.",
-      "iconURL": "/icon.png",
+      "iconURL": "https://ais-pre-bqsukpwflojnubdkodl4rr-649662517577.us-east1.run.app/icon.png",
       "tintColor": "#D4A853",
       "category": "entertainment",
+      "screenshots": [
+        "https://ais-pre-bqsukpwflojnubdkodl4rr-649662517577.us-east1.run.app/pwa-512x512.png"
+      ],
       "screenshotURLs": [
-        "/pwa-512x512.png"
+        "https://ais-pre-bqsukpwflojnubdkodl4rr-649662517577.us-east1.run.app/pwa-512x512.png"
       ],
       "version": "2.0.0",
       "versionDate": "2026-12-20T00:00:00Z",
-      "versionDescription": "Será preenchido automaticamente com a URL e tamanho reais do .ipa quando o workflow Build iOS IPA rodar no GitHub.",
-      "downloadURL": "",
-      "size": 0,
-      "versions": [],
+      "versionDescription": "Aguardando a primeira compilação do workflow Build iOS IPA no GitHub Actions para preencher o link real do .ipa.",
+      "downloadURL": "https://github.com/palavraplay/palavraplay/releases/latest/download/PalavraPlay.ipa",
+      "size": 15000000,
+      "versions": [
+        {
+          "version": "2.0.0",
+          "buildVersion": "1",
+          "date": "2026-12-20T00:00:00Z",
+          "localizedDescription": "Aguardando a primeira compilação do workflow Build iOS IPA no GitHub Actions.",
+          "downloadURL": "https://github.com/palavraplay/palavraplay/releases/latest/download/PalavraPlay.ipa",
+          "size": 15000000,
+          "minOSVersion": "15.0"
+        }
+      ],
       "appPermissions": {
         "entitlements": [],
-        "privacy": {
-          "UIBackgroundModes": "Reprodução contínua de áudio cristão em segundo plano."
-        }
+        "privacy": {}
       }
     }
   ],
