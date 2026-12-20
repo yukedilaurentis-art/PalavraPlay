@@ -1,0 +1,970 @@
+Crie um aplicativo completo de streaming de áudio e vídeo **100% voltado para conteúdos evangélicos e cristãos** (web + app nativo iOS IPA e Android APK via **Capacitor 6 + GitHub Actions**), usando React 18, Vite 5, Tailwind CSS 3, TypeScript, Express 5 (`server.ts`) e `yt-search`.
+
+O app deve funcionar como um player moderno estilo dark/AMOLED com visual refinado, reprodução contínua em segundo plano no player normal (sem precisar tocar em PiP), troca instantânea para o **vídeo original do YouTube** ao tocar no botão PiP, busca inteligente 100% cristã/evangélica, **filtros de duração** (curtos, médios, longos e estudos/vigílias) e dezenas de tópicos cristãos organizados.
+
+---
+
+# 1. REGRAS DE CONTEÚDO EVANGÉLICO E FILTRO DE BUSCA
+
+1. **Todas as recomendações da Home** devem ser exclusivamente voltadas a conteúdos evangélicos/cristãos em português, organizadas nas seguintes seções (carregadas em paralelo):
+   - **Para Você** (personalizado conforme o histórico cristão do usuário; se não houver histórico, sortear mix variado entre louvor, estudo bíblico, devocional, família e pregação)
+   - **Em Alta no Mundo Cristão**
+   - **Louvor & Adoração** (worship, congregacional, gospel atual)
+   - **Hinos Clássicos & Harpa Cristã**
+   - **Estudo Bíblico Profundo** (exposição versículo a versículo, hermenêutica, teologia bíblica)
+   - **Pregações & Sermões** (mensagens expositivas, conferências, avivamento)
+   - **Devocionais Rápidos & Café com Deus**
+   - **Oração, Intercessão & Vigília**
+   - **Casamento & Vida a Dois** (aliança, restauração, comunicação no casamento cristão)
+   - **Filhos & Criação Bíblica** (educação de filhos, pais, adolescência cristã)
+   - **Juventude & Namoro Cristão** (propósito, santidade, escolhas)
+   - **Mulheres de Fé** (ministério feminino, virtude, oração)
+   - **Homens de Deus & Liderança**
+   - **Finanças & Trabalho à Luz da Bíblia**
+   - **Teologia, Apologética & História da Igreja**
+   - **Testemunhos de Transformação**
+   - **Podcasts Cristãos, Entrevistas & Cortes**
+   - **Dormir com a Palavra** (Salmos lidos, Bíblia em áudio, instrumental suave de oração)
+   - **Cursos Bíblicos & Escola Dominical**
+   - **Kids Cristão & Histórias Bíblicas**
+
+2. **Filtros de duração (presentes na Home e na Busca):**
+   - `all` — **Todos**
+   - `short` — **Curtos (até 5 min)** — devocionais rápidos, louvores curtos, mensagens diretas
+   - `medium` — **Médios (5 a 20 min)** — reflexões, testemunhos, estudos objetivos
+   - `long` — **Longos (20 a 60 min)** — pregações, podcasts, estudos completos
+   - `extended` — **Estudos & Vigílias (60+ min)** — cursos bíblicos, exposições longas, cultos completos, coletâneas de louvor, oração noturna
+
+3. **Pesquisas sempre relacionadas a conteúdo cristão/evangélico:**
+   - Quando o usuário pesquisar qualquer termo (ex.: `"casamento"`, `"filhos"`, `"ansiedade"`, `"finanças"`, `"depressão"`, `"propósito"`, `"liderança"`), verifique se a query já contém palavras cristãs/evangélicas.
+   - Se não contiver, enriqueça automaticamente a busca acrescentando contexto evangélico/bíblico (ex.: `${query} estudo bíblico evangélico cristão`, ou para temas de música `${query} louvor gospel cristão`).
+   - Reordene os resultados por relevância cristã usando lista de palavras positivas (`bíblia`, `jesus`, `deus`, `cristo`, `cristão`, `evangélico`, `gospel`, `louvor`, `adoração`, `harpa`, `hino`, `salmo`, `pregação`, `sermão`, `pastor`, `devocional`, `oração`, `igreja`, `culto`, `ministério`, `teologia`, `apologética`, `escola dominical`, `casamento cristão`, `família cristã`, `filhos`, `testemunho`, `estudo bíblico`, `novo testamento`, `antigo testamento`, `evangelho`, `espírito santo`, `graça`, `fé`) e descarte resultados claramente impróprios ou fora do escopo.
+   - Inclua também **chips clicáveis de tópicos rápidos** na tela de busca (ex.: `Estudo Bíblico`, `Gênesis`, `Salmos`, `Romanos`, `Apocalipse`, `Casamento`, `Filhos`, `Oração`, `Louvor`, `Harpa Cristã`, `Devocional`, `Ansiedade`, `Finanças`, `Testemunhos`, `Podcasts`).
+
+---
+
+# 2. REGRAS DE ARQUITETURA NATIVA (CAPACITOR 6 + iOS + ANDROID)
+
+1. **App 100% embutido (`webDir: 'dist'`):**
+   - NUNCA defina `server.url` remoto no `capacitor.config.ts`.
+   - Em `src/main.tsx`, desative/remova Service Worker quando `isCapacitorNative()` for `true`.
+   - Na **versão web**, use as rotas `/api/*` do `server.ts`.
+   - Na **versão nativa** (iOS/Android), faça chamadas diretas CORS-free via `CapacitorHttp.request` para o YouTube InnerTube (`WEB` → `MWEB`) com fallback para HTML `ytInitialData` (User-Agent desktop) e `oembed` para detalhes por ID.
+
+2. **Reprodução real no iOS sem Erro 153:**
+   - No `capacitor://localhost`, um `<iframe>` comum do YouTube não envia cabeçalho `Referer`, causando Erro 153.
+   - Injete no `AppDelegate.swift` a classe nativa **`OblivionNativePlayer`** (um `WKWebView` nativo carregando a YouTube IFrame API com `baseURL: URL(string: "https://com.app.oblivion")!` e `<meta name="referrer" content="strict-origin-when-cross-origin">`).
+   - Comunicação bidirecional entre React e Swift via `window.webkit.messageHandlers.oblivionPlayer` e evento `oblivion-player-event`.
+
+3. **Áudio em segundo plano no player normal (SEM precisar tocar em PiP):**
+   - `UIBackgroundModes` deve conter `audio`.
+   - `AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [.allowBluetoothA2DP])`.
+   - Registre `MPRemoteCommandCenter` (play, pause, next, previous, seek) e atualize `MPNowPlayingInfoCenter` (título, canal, capa, duração, tempo decorrido, velocidade).
+   - Em `applicationWillResignActive`, `applicationDidEnterBackground` e `AVAudioSession.interruptionNotification`, reative a sessão de áudio e retome o player automaticamente se `shouldBePlaying == true`.
+
+4. **Botão PiP = Vídeo Original do YouTube (ZERO stream falso em canvas "AO VIVO"):**
+   - Nunca use `canvas.captureStream()` + `<video>` mudo para abrir PiP falso no app nativo.
+   - Ao tocar no botão PiP, alterne `isVideoModeActive`.
+   - No iOS nativo, o mesmo `playerWebView` vivo do `OblivionNativePlayer` é movido para a frente exatamente sobre o card do player (usando `getBoundingClientRect()` convertido via `mainWebView.convert(localRect, to: capVC.view)`, com `cornerRadius: 24`, `controls: 1`, `fs: 1` e `allowsPictureInPictureMediaPlayback = true`), **sem recarregar o vídeo e sem duplicar áudio**.
+   - Quando o player é fechado, o modo vídeo é desativado ou qualquer modal/drawer abre (fila, compartilhar, timer, playlist, economia de bateria, canal, menu de velocidade), envie `{ cmd: 'setVideoMode', active: false }` para recolher o `WKWebView` atrás da interface mantendo o áudio tocando.
+
+5. **Proteção contra skip infinito:**
+   - Limite erros consecutivos (`MAX_CONSECUTIVE_ERRORS = 2`) pausando a reprodução automaticamente se falhar duas vezes seguidas.
+
+---
+
+# 3. ESTRUTURA DE ARQUIVOS
+
+```
+package.json
+capacitor.config.ts
+index.html
+server.ts
+.github/workflows/ios-build.yml
+.github/workflows/build-apk.yml
+public/icon.svg
+public/icon.png
+src/
+  main.tsx
+  index.css
+  App.tsx
+  types/player.ts
+  utils/native.ts
+  utils/christianFilter.ts
+  utils/youtube.ts
+  data/curatedTracks.ts
+  context/AudioContext.tsx
+  components/
+    common/
+    navigation/
+    home/HomeView.tsx
+    search/SearchView.tsx
+    library/LibraryView.tsx
+    settings/SettingsView.tsx
+    player/HiddenYouTubeEngine.tsx
+    player/FullPlayerModal.tsx
+    player/MiniPlayer.tsx
+    player/QueueDrawer.tsx
+    modals/ChannelModal.tsx
+    modals/AddToPlaylistModal.tsx
+    modals/SleepTimerModal.tsx
+    modals/ShareModal.tsx
+```
+
+---
+
+# 4. ARQUIVOS COMPLETOS DE CONFIGURAÇÃO E CÓDIGO
+
+## `package.json`
+```json
+{
+  "name": "palavraplay-cristao",
+  "private": true,
+  "version": "2.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx server.ts",
+    "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
+    "start": "node dist/server.cjs",
+    "lint": "tsc --noEmit",
+    "preview": "vite preview",
+    "cap:add:ios": "npx cap add ios",
+    "cap:sync": "npm run build && npx cap sync ios",
+    "cap:open:ios": "npx cap open ios"
+  },
+  "dependencies": {
+    "@capacitor/cli": "6",
+    "@capacitor/core": "6",
+    "@capacitor/ios": "6",
+    "@types/express": "^5.0.6",
+    "esbuild": "^0.28.1",
+    "express": "^5.2.1",
+    "lucide-react": "^0.344.0",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "react-youtube": "^10.1.0",
+    "tsx": "^4.23.1",
+    "yt-search": "^2.13.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.24",
+    "@types/react": "^18.2.61",
+    "@types/react-dom": "^18.2.19",
+    "@vitejs/plugin-react": "^4.2.1",
+    "autoprefixer": "^10.4.18",
+    "postcss": "^8.4.35",
+    "sharp": "^0.35.3",
+    "tailwindcss": "^3.4.1",
+    "typescript": "^5.3.3",
+    "vite": "^5.1.4"
+  }
+}
+```
+
+## `capacitor.config.ts`
+```ts
+import type { CapacitorConfig } from '@capacitor/cli';
+
+const config: CapacitorConfig = {
+  appId: 'com.app.palavraplay',
+  appName: 'PalavraPlay',
+  webDir: 'dist',
+  ios: {
+    contentInset: 'never',
+    backgroundColor: '#000000',
+    allowsLinkPreview: false,
+    scrollEnabled: true,
+  },
+  server: {
+    hostname: 'localhost',
+    androidScheme: 'https',
+    iosScheme: 'capacitor',
+  },
+};
+
+export default config;
+```
+
+## `src/types/player.ts`
+```ts
+export interface Track {
+  id: string;
+  title: string;
+  artist: string;
+  duration: number;
+  durationFormatted: string;
+  thumbnail: string;
+  highResThumbnail?: string;
+  category: string;
+  tags?: string[];
+  playsCount?: number;
+  addedAt?: number;
+  url?: string;
+  lyrics?: string[];
+}
+
+export type DurationFilter = 'all' | 'short' | 'medium' | 'long' | 'extended';
+
+export interface Playlist {
+  id: string;
+  title: string;
+  description: string;
+  coverGradient: string;
+  tracks: Track[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type ThemeMode = 'dark' | 'amoled' | 'light';
+
+export interface AccentColorOption {
+  id: string;
+  name: string;
+  hex: string;
+  bgClass: string;
+  borderClass: string;
+  textClass: string;
+  ringClass: string;
+  glowClass: string;
+}
+
+export interface ThemeSettings {
+  mode: ThemeMode;
+  accentColorId: string;
+  hapticFeedback: boolean;
+  animationSpeed: 'normal' | 'snappy' | 'reduced';
+  audioQuality: 'high' | 'standard' | 'saver';
+  visualizerEnabled: boolean;
+}
+
+export interface HistoryItem {
+  track: Track;
+  playedAt: number;
+}
+
+export interface Channel {
+  id: string;
+  name: string;
+  avatar?: string;
+  subscribers?: string;
+  followedAt?: number;
+}
+```
+
+## `src/utils/native.ts`
+```ts
+import { Capacitor } from '@capacitor/core';
+
+export function isCapacitorNative(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    if (window.location.protocol === 'capacitor:') return true;
+    if (Capacitor?.isNativePlatform?.()) return true;
+  } catch {
+    // ignore
+  }
+  const win = window as typeof window & {
+    Capacitor?: { isNativePlatform?: () => boolean };
+  };
+  return Boolean(win.Capacitor?.isNativePlatform?.());
+}
+
+export function isIosDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return (
+    /iPhone|iPad|iPod/i.test(navigator.userAgent || '') ||
+    (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1)
+  );
+}
+
+export interface IosNativePlayerHandler {
+  postMessage: (msg: Record<string, any>) => void;
+}
+
+export function getIosNativePlayerHandler(): IosNativePlayerHandler | null {
+  if (typeof window === 'undefined') return null;
+  const win = window as any;
+  return win?.webkit?.messageHandlers?.oblivionPlayer || null;
+}
+
+export function sendIosNativePlayerCommand(msg: Record<string, any>): boolean {
+  const handler = getIosNativePlayerHandler();
+  if (!handler) return false;
+  try {
+    handler.postMessage(msg);
+    return true;
+  } catch (e) {
+    console.warn('iOS native player message error:', e);
+    return false;
+  }
+}
+```
+
+## `src/utils/christianFilter.ts`
+```ts
+import { DurationFilter, Track } from '../types/player';
+
+export const DURATION_FILTERS: Array<{ id: DurationFilter; label: string; shortLabel: string }> = [
+  { id: 'all', label: 'Todos', shortLabel: 'Todos' },
+  { id: 'short', label: 'Curtos (até 5 min)', shortLabel: '≤ 5 min' },
+  { id: 'medium', label: 'Médios (5–20 min)', shortLabel: '5–20 min' },
+  { id: 'long', label: 'Longos (20–60 min)', shortLabel: '20–60 min' },
+  { id: 'extended', label: 'Estudos & Vigílias (60+ min)', shortLabel: '60+ min' },
+];
+
+export const CHRISTIAN_HOME_SECTIONS: Array<{ key: string; title: string; query: string }> = [
+  { key: 'emAlta', title: 'Em Alta no Mundo Cristão', query: 'louvor gospel pregação evangélica em alta brasil 2026' },
+  { key: 'louvor', title: 'Louvor & Adoração', query: 'louvor e adoração ao vivo worship gospel brasil' },
+  { key: 'hinos', title: 'Hinos Clássicos & Harpa Cristã', query: 'harpa cristã hinos antigos evangélicos cantados' },
+  { key: 'estudoBiblico', title: 'Estudo Bíblico Profundo', query: 'estudo bíblico expositivo versículo por versículo completo' },
+  { key: 'pregacoes', title: 'Pregações & Sermões', query: 'pregação evangélica sermão expositivo palavra de deus' },
+  { key: 'devocionais', title: 'Devocionais Rápidos', query: 'devocional diário curto mensagem bíblica manhã' },
+  { key: 'oracao', title: 'Oração, Intercessão & Vigília', query: 'oração da noite vigília intercessão salmos orados' },
+  { key: 'casamento', title: 'Casamento & Vida a Dois', query: 'casamento cristão palestra bíblica cônjuges família' },
+  { key: 'filhos', title: 'Filhos & Criação Bíblica', query: 'educação de filhos princípios bíblicos pais cristãos' },
+  { key: 'juventude', title: 'Juventude & Namoro Cristão', query: 'jovens cristãos namoro cristão propósito santidade' },
+  { key: 'mulheres', title: 'Mulheres de Fé', query: 'estudo bíblico mulheres cristãs ministério feminino' },
+  { key: 'homens', title: 'Homens de Deus & Liderança', query: 'homens cristãos liderança bíblica palestra evangélica' },
+  { key: 'financas', title: 'Finanças à Luz da Bíblia', query: 'finanças bíblicas prosperidade cristã mordomia' },
+  { key: 'teologia', title: 'Teologia, Apologética & História', query: 'teologia bíblica apologética cristã história da igreja' },
+  { key: 'testemunhos', title: 'Testemunhos de Transformação', query: 'testemunho evangélico forte conversão milagre deus' },
+  { key: 'podcasts', title: 'Podcasts Cristãos & Cortes', query: 'podcast cristão evangélico entrevista estudo completo' },
+  { key: 'dormirPalavra', title: 'Dormir com a Palavra', query: 'salmos falados bíblia em áudio para dormir instrumental' },
+  { key: 'cursos', title: 'Cursos Bíblicos & EBD', query: 'curso bíblico completo escola bíblica dominical aula' },
+  { key: 'kids', title: 'Kids Cristão & Histórias Bíblicas', query: 'histórias bíblicas infantil música gospel crianças' },
+];
+
+export const CHRISTIAN_SEARCH_CHIPS: string[] = [
+  'Estudo Bíblico',
+  'Louvor e Adoração',
+  'Harpa Cristã',
+  'Casamento Cristão',
+  'Filhos e Família',
+  'Devocional Diário',
+  'Oração da Noite',
+  'Salmos',
+  'Evangelho de João',
+  'Romanos',
+  'Apocalipse',
+  'Ansiedade e Fé',
+  'Finanças Bíblicas',
+  'Namoro Cristão',
+  'Testemunhos',
+  'Teologia',
+  'Podcasts Cristãos',
+  'Bíblia em Áudio',
+];
+
+const CHRISTIAN_KEYWORDS = [
+  'bíblia', 'biblia', 'bíblico', 'biblico', 'jesus', 'deus', 'cristo', 'cristão', 'cristao',
+  'evangélico', 'evangelico', 'evangelho', 'gospel', 'louvor', 'adoração', 'adoracao',
+  'worship', 'harpa', 'hino', 'salmo', 'provérbios', 'proverbios', 'gênesis', 'genesis',
+  'romanos', 'apocalipse', 'mateus', 'joão', 'joao', 'paulo', 'pregação', 'pregacao',
+  'sermão', 'sermao', 'pastor', 'pr.', 'devocional', 'oração', 'oracao', 'vigília',
+  'vigilia', 'igreja', 'culto', 'ministério', 'ministerio', 'teologia', 'apologética',
+  'apologetica', 'escola dominical', 'ebd', 'testemunho', 'espírito santo', 'graça',
+  'fé', 'fe', 'cruz', 'ressurreição', 'bênção', 'bencao', 'versículo', 'versiculo',
+  'família cristã', 'casamento cristão', 'namoro cristão', 'hernandes', 'augustus',
+  'luciano subirá', 'antonio junior', 'claudio duarte', 'deive leonardo', 'gabriela rocha',
+  'fernandinho', 'isaias saad', 'morada', 'diante do trono', 'aline barros', 'harpa cristã',
+];
+
+const MUSIC_HINT_KEYWORDS = ['música', 'musica', 'louvor', 'adoração', 'hino', 'cantar', 'play', 'álbum', 'album', 'ao vivo', 'acústico', 'acustico', 'instrumental'];
+
+const BLOCKED_KEYWORDS = [
+  'funk proibidão', 'putaria', 'batalha de rima', 'aposta', 'bet', 'cassino', 'tigrinho',
+  'tarot', 'horóscopo', 'horoscopo', 'signo', 'astrologia', 'simpatia', 'feitiço',
+];
+
+export function normalizeText(text: string): string {
+  return (text || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+export function isAlreadyChristianQuery(query: string): boolean {
+  const norm = normalizeText(query);
+  return CHRISTIAN_KEYWORDS.some((kw) => norm.includes(normalizeText(kw)));
+}
+
+/**
+ * Ensures any user search stays anchored to Christian/evangelical content.
+ */
+export function enforceChristianQuery(rawQuery: string, durationFilter: DurationFilter = 'all'): string {
+  const cleaned = (rawQuery || '').trim();
+  if (!cleaned) return 'estudo bíblico louvor evangélico';
+
+  const norm = normalizeText(cleaned);
+  let enriched = cleaned;
+
+  if (!isAlreadyChristianQuery(cleaned)) {
+    const isMusic = MUSIC_HINT_KEYWORDS.some((kw) => norm.includes(normalizeText(kw)));
+    enriched = isMusic
+      ? `${cleaned} louvor gospel cristão evangélico`
+      : `${cleaned} estudo bíblico cristão evangélico`;
+  }
+
+  if (durationFilter === 'short' && !norm.includes('curto') && !norm.includes('devocional')) {
+    enriched = `${enriched} curto devocional`;
+  } else if (durationFilter === 'extended' && !norm.includes('completo') && !norm.includes('aula')) {
+    enriched = `${enriched} completo estudo longo`;
+  }
+
+  return enriched;
+}
+
+export function scoreChristianRelevance(track: Track): number {
+  const haystack = normalizeText(`${track.title} ${track.artist} ${track.category} ${(track.tags || []).join(' ')}`);
+  if (BLOCKED_KEYWORDS.some((bad) => haystack.includes(normalizeText(bad)))) {
+    return -100;
+  }
+  let score = 0;
+  for (const kw of CHRISTIAN_KEYWORDS) {
+    if (haystack.includes(normalizeText(kw))) {
+      score += 2;
+    }
+  }
+  return score;
+}
+
+export function filterAndRankChristianTracks(tracks: Track[], durationFilter: DurationFilter = 'all'): Track[] {
+  const byDuration = tracks.filter((t) => matchesDurationFilter(t.duration, durationFilter));
+  const scored = byDuration
+    .map((track) => ({ track, score: scoreChristianRelevance(track) }))
+    .filter((item) => item.score >= 0);
+
+  scored.sort((a, b) => b.score - a.score);
+  return scored.map((item) => item.track);
+}
+
+export function matchesDurationFilter(durationSec: number, filter: DurationFilter): boolean {
+  if (filter === 'all') return true;
+  const d = Number(durationSec) || 0;
+  if (filter === 'short') return d > 0 && d <= 5 * 60;
+  if (filter === 'medium') return d > 5 * 60 && d <= 20 * 60;
+  if (filter === 'long') return d > 20 * 60 && d <= 60 * 60;
+  if (filter === 'extended') return d > 60 * 60;
+  return true;
+}
+```
+
+## `src/utils/youtube.ts` (busca nativa CORS-free via `CapacitorHttp` + YouTube InnerTube & HTML fallback)
+```ts
+import { CapacitorHttp } from '@capacitor/core';
+import { DurationFilter, Track } from '../types/player';
+import { isCapacitorNative } from './native';
+import { enforceChristianQuery, filterAndRankChristianTracks } from './christianFilter';
+
+const YOUTUBE_USER_AGENT =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+
+export function extractYouTubeId(urlOrId: string): string | null {
+  if (!urlOrId) return null;
+  const trimmed = urlOrId.trim();
+  if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) return trimmed;
+  const patterns = [
+    /(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/|youtube\.com\/v\/|youtube\.com\/shorts\/)([a-zA-Z0-9_-]{11})/,
+    /youtube\.com\/watch\?.*v=([a-zA-Z0-9_-]{11})/,
+  ];
+  for (const pattern of patterns) {
+    const match = trimmed.match(pattern);
+    if (match?.[1]) return match[1];
+  }
+  return null;
+}
+
+export function formatTime(seconds: number): string {
+  if (isNaN(seconds) || seconds < 0) return '00:00';
+  const hrs = Math.floor(seconds / 3600);
+  const mins = Math.floor((seconds % 3600) / 60);
+  const secs = Math.floor(seconds % 60);
+  const fm = mins < 10 ? `0${mins}` : `${mins}`;
+  const fs = secs < 10 ? `0${secs}` : `${secs}`;
+  return hrs > 0 ? `${hrs < 10 ? `0${hrs}` : hrs}:${fm}:${fs}` : `${fm}:${fs}`;
+}
+
+export function getYouTubeThumbnail(videoId: string, quality: 'hq' | 'maxres' = 'hq'): string {
+  return quality === 'maxres'
+    ? `https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg`
+    : `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+}
+
+function parseDurationToSeconds(text?: string): number {
+  if (!text) return 0;
+  const parts = text.trim().split(':').map((p) => parseInt(p.replace(/\D/g, ''), 10));
+  if (parts.some((n) => isNaN(n))) return 0;
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  return parts[0] || 0;
+}
+
+function getRunsOrSimpleText(node: any): string {
+  if (!node) return '';
+  if (typeof node.simpleText === 'string') return node.simpleText;
+  if (Array.isArray(node.runs)) return node.runs.map((r: any) => r?.text || '').join('');
+  return '';
+}
+
+function extractTracksFromYouTubeJson(data: any, limit: number): Track[] {
+  const results: Track[] = [];
+  const seen = new Set<string>();
+  const pushRenderer = (vr: any) => {
+    if (!vr || results.length >= limit) return;
+    const videoId = vr.videoId;
+    if (typeof videoId !== 'string' || !/^[a-zA-Z0-9_-]{11}$/.test(videoId) || seen.has(videoId)) return;
+    const title = getRunsOrSimpleText(vr.title) || getRunsOrSimpleText(vr.headline);
+    if (!title) return;
+    const artist =
+      getRunsOrSimpleText(vr.ownerText) ||
+      getRunsOrSimpleText(vr.longBylineText) ||
+      getRunsOrSimpleText(vr.shortBylineText) ||
+      'Canal Cristão';
+    const durText =
+      getRunsOrSimpleText(vr.lengthText) ||
+      vr.thumbnailOverlays?.find((o: any) => o?.thumbnailOverlayTimeStatusRenderer)?.thumbnailOverlayTimeStatusRenderer
+        ?.text?.simpleText || '';
+    const duration = parseDurationToSeconds(durText) || 210;
+    const thumbs = vr.thumbnail?.thumbnails;
+    const thumbUrl =
+      (Array.isArray(thumbs) && thumbs.length > 0 ? thumbs[thumbs.length - 1]?.url : '') ||
+      getYouTubeThumbnail(videoId, 'hq');
+
+    seen.add(videoId);
+    results.push({
+      id: videoId,
+      title,
+      artist,
+      duration,
+      durationFormatted: durText && durText.includes(':') ? durText.trim() : formatTime(duration),
+      thumbnail: thumbUrl.startsWith('//') ? `https:${thumbUrl}` : thumbUrl,
+      highResThumbnail: getYouTubeThumbnail(videoId, 'maxres'),
+      category: 'Conteúdo Cristão',
+      tags: ['Cristão', 'YouTube', artist],
+    });
+  };
+
+  const walk = (node: any, depth: number) => {
+    if (!node || typeof node !== 'object' || depth > 18 || results.length >= limit) return;
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item, depth + 1);
+      return;
+    }
+    if (node.videoRenderer) return pushRenderer(node.videoRenderer);
+    if (node.compactVideoRenderer) return pushRenderer(node.compactVideoRenderer);
+    if (node.videoWithContextRenderer) return pushRenderer(node.videoWithContextRenderer);
+    for (const key of Object.keys(node)) walk(node[key], depth + 1);
+  };
+  walk(data, 0);
+  return results;
+}
+
+function parseYtInitialDataFromHtml(html: string): any | null {
+  for (const marker of ['var ytInitialData = ', 'window["ytInitialData"] = ', 'ytInitialData = ']) {
+    const start = html.indexOf(marker);
+    if (start === -1) continue;
+    const jsonStart = html.indexOf('{', start + marker.length);
+    const end = jsonStart === -1 ? -1 : html.indexOf(';</script>', jsonStart);
+    if (jsonStart === -1 || end === -1) continue;
+    try {
+      return JSON.parse(html.slice(jsonStart, end));
+    } catch {
+      // try next
+    }
+  }
+  return null;
+}
+
+async function searchYouTubeNative(query: string, limit: number): Promise<Track[]> {
+  for (const client of [
+    { clientName: 'WEB', clientVersion: '2.20250101.00.00' },
+    { clientName: 'MWEB', clientVersion: '2.20250101.00.00' },
+  ]) {
+    try {
+      const response = await CapacitorHttp.request({
+        url: 'https://www.youtube.com/youtubei/v1/search?prettyPrint=false',
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent': YOUTUBE_USER_AGENT,
+          'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8',
+        },
+        data: {
+          context: { client: { ...client, hl: 'pt', gl: 'BR' } },
+          query,
+        },
+        connectTimeout: 8000,
+        readTimeout: 8000,
+      });
+      if (response.status >= 200 && response.status < 300 && response.data) {
+        const parsed = typeof response.data === 'string' ? JSON.parse(response.data) : response.data;
+        const tracks = extractTracksFromYouTubeJson(parsed, limit);
+        if (tracks.length > 0) return tracks;
+      }
+    } catch (err) {
+      console.warn(`InnerTube (${client.clientName}) fallback:`, err);
+    }
+  }
+
+  try {
+    const response = await CapacitorHttp.request({
+      url: `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&hl=pt&gl=BR`,
+      method: 'GET',
+      headers: {
+        'User-Agent': YOUTUBE_USER_AGENT,
+        'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8',
+      },
+      connectTimeout: 8000,
+      readTimeout: 8000,
+    });
+    if (response.status >= 200 && response.status < 300 && typeof response.data === 'string') {
+      const initialData = parseYtInitialDataFromHtml(response.data);
+      if (initialData) return extractTracksFromYouTubeJson(initialData, limit);
+    }
+  } catch (err) {
+    console.warn('HTML ytInitialData fallback error:', err);
+  }
+  return [];
+}
+
+export async function searchYouTubeOnline(
+  query: string,
+  limit = 24,
+  durationFilter: DurationFilter = 'all',
+  enforceChristian = true
+): Promise<Track[]> {
+  const finalQuery = enforceChristian ? enforceChristianQuery(query, durationFilter) : query;
+
+  let rawTracks: Track[] = [];
+  if (isCapacitorNative()) {
+    rawTracks = await searchYouTubeNative(finalQuery, Math.max(limit * 2, 40));
+  } else {
+    const params = new URLSearchParams({
+      q: finalQuery,
+      duration: durationFilter,
+      christian: enforceChristian ? '1' : '0',
+    });
+    const res = await fetch(`/api/search?${params.toString()}`);
+    if (res.ok) {
+      const data = await res.json();
+      rawTracks = Array.isArray(data?.videos) ? data.videos : [];
+    }
+  }
+
+  return filterAndRankChristianTracks(rawTracks, durationFilter).slice(0, limit);
+}
+
+export async function fetchVideoDetailsById(videoId: string): Promise<Track | null> {
+  try {
+    const res = await fetch(
+      `https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}&format=json`
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    return {
+      id: videoId,
+      title: data.title || `Vídeo Cristão (${videoId})`,
+      artist: data.author_name || 'Canal Cristão',
+      duration: 240,
+      durationFormatted: '04:00',
+      thumbnail: getYouTubeThumbnail(videoId, 'hq'),
+      highResThumbnail: getYouTubeThumbnail(videoId, 'maxres'),
+      category: 'Link do YouTube',
+      tags: ['Cristão', 'YouTube'],
+    };
+  } catch {
+    return null;
+  }
+}
+```
+
+## `server.ts` (Express 5 + Vite + `yt-search` com endpoints cristãos/evangélicos e filtro de duração)
+```ts
+import express from 'express';
+import path from 'path';
+import { createServer as createViteServer } from 'vite';
+import ytSearch from 'yt-search';
+
+const CHRISTIAN_TERMS = [
+  'biblia', 'jesus', 'deus', 'cristo', 'cristao', 'evangelico', 'evangelho', 'gospel',
+  'louvor', 'adoracao', 'worship', 'harpa', 'hino', 'salmo', 'pregacao', 'sermao',
+  'pastor', 'devocional', 'oracao', 'vigilia', 'igreja', 'culto', 'teologia', 'testemunho',
+  'apologetica', 'escola dominical', 'casamento cristao', 'familia', 'filhos', 'namoro cristao',
+];
+
+const BLOCKED_TERMS = ['proibidao', 'putaria', 'aposta', 'cassino', 'tigrinho', 'tarot', 'horoscopo', 'astrologia'];
+
+function norm(s: string) {
+  return (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
+function enrichChristianQuery(q: string, duration = 'all') {
+  const n = norm(q);
+  const hasChristian = CHRISTIAN_TERMS.some((t) => n.includes(t));
+  let out = hasChristian ? q : `${q} estudo bíblico cristão evangélico`;
+  if (duration === 'short') out += ' devocional curto';
+  if (duration === 'extended') out += ' estudo completo aula longa';
+  return out;
+}
+
+function matchDuration(sec: number, filter: string) {
+  if (filter === 'short') return sec > 0 && sec <= 300;
+  if (filter === 'medium') return sec > 300 && sec <= 1200;
+  if (filter === 'long') return sec > 1200 && sec <= 3600;
+  if (filter === 'extended') return sec > 3600;
+  return true;
+}
+
+function mapVideo(v: any, category: string) {
+  return {
+    id: v.videoId,
+    title: v.title,
+    artist: v.author?.name || 'Canal Cristão',
+    duration: v.seconds || 210,
+    durationFormatted: v.timestamp || '03:30',
+    thumbnail: v.thumbnail || `https://i.ytimg.com/vi/${v.videoId}/hqdefault.jpg`,
+    highResThumbnail: `https://i.ytimg.com/vi/${v.videoId}/maxresdefault.jpg`,
+    category,
+    tags: ['Cristão', v.author?.name || 'Recomendado'],
+    playsCount: v.views || 0,
+  };
+}
+
+function rankChristian(videos: any[], duration = 'all') {
+  return videos
+    .filter((v) => v.id && matchDuration(v.duration, duration))
+    .map((v) => {
+      const h = norm(`${v.title} ${v.artist}`);
+      if (BLOCKED_TERMS.some((b) => h.includes(b))) return { v, score: -100 };
+      const score = CHRISTIAN_TERMS.reduce((acc, t) => acc + (h.includes(t) ? 2 : 0), 0);
+      return { v, score };
+    })
+    .filter((x) => x.score >= 0)
+    .sort((a, b) => b.score - a.score)
+    .map((x) => x.v);
+}
+
+async function startServer() {
+  const app = express();
+  app.use(express.json());
+
+  app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
+
+  app.get('/api/search', async (req, res) => {
+    try {
+      const q = String(req.query.q || '').trim();
+      const duration = String(req.query.duration || 'all');
+      if (!q) return res.json({ videos: [] });
+      const enriched = enrichChristianQuery(q, duration);
+      const r = await ytSearch(enriched);
+      const mapped = (r.videos || []).slice(0, 45).map((v) => mapVideo(v, 'Pesquisa Cristã'));
+      res.json({ videos: rankChristian(mapped, duration).slice(0, 30) });
+    } catch {
+      res.status(500).json({ error: 'Falha na busca', videos: [] });
+    }
+  });
+
+  app.get('/api/home-overview', async (req, res) => {
+    try {
+      const duration = String(req.query.duration || 'all');
+      const artists = String(req.query.artists || '').split(',').map((s) => s.trim()).filter(Boolean);
+      const exclude = new Set(String(req.query.exclude || '').split(',').map((s) => s.trim()).filter(Boolean));
+
+      const safeSearch = async (query: string) => {
+        try {
+          const r = await ytSearch(query);
+          return r.videos || [];
+        } catch {
+          return [];
+        }
+      };
+
+      const sections = [
+        { key: 'emAlta', title: 'Em Alta no Mundo Cristão', query: 'louvor gospel pregação evangélica em alta brasil 2026' },
+        { key: 'louvor', title: 'Louvor & Adoração', query: 'louvor e adoração ao vivo worship gospel brasil' },
+        { key: 'hinos', title: 'Hinos Clássicos & Harpa Cristã', query: 'harpa cristã hinos antigos evangélicos' },
+        { key: 'estudoBiblico', title: 'Estudo Bíblico Profundo', query: 'estudo bíblico expositivo versículo por versículo completo' },
+        { key: 'pregacoes', title: 'Pregações & Sermões', query: 'pregação evangélica sermão expositivo palavra de deus' },
+        { key: 'devocionais', title: 'Devocionais Rápidos', query: 'devocional diário curto mensagem bíblica manhã' },
+        { key: 'oracao', title: 'Oração, Intercessão & Vigília', query: 'oração da noite vigília intercessão salmos orados' },
+        { key: 'casamento', title: 'Casamento & Vida a Dois', query: 'casamento cristão palestra bíblica cônjuges família' },
+        { key: 'filhos', title: 'Filhos & Criação Bíblica', query: 'educação de filhos princípios bíblicos pais cristãos' },
+        { key: 'juventude', title: 'Juventude & Namoro Cristão', query: 'jovens cristãos namoro cristão propósito santidade' },
+        { key: 'mulheres', title: 'Mulheres de Fé', query: 'estudo bíblico mulheres cristãs ministério feminino' },
+        { key: 'homens', title: 'Homens de Deus & Liderança', query: 'homens cristãos liderança bíblica palestra evangélica' },
+        { key: 'financas', title: 'Finanças à Luz da Bíblia', query: 'finanças bíblicas mordomia cristã trabalho' },
+        { key: 'teologia', title: 'Teologia & Apologética', query: 'teologia bíblica apologética cristã história da igreja' },
+        { key: 'testemunhos', title: 'Testemunhos de Transformação', query: 'testemunho evangélico conversão milagre' },
+        { key: 'podcasts', title: 'Podcasts Cristãos & Cortes', query: 'podcast cristão evangélico entrevista estudo completo' },
+        { key: 'dormirPalavra', title: 'Dormir com a Palavra', query: 'salmos falados bíblia em áudio para dormir instrumental' },
+        { key: 'cursos', title: 'Cursos Bíblicos & EBD', query: 'curso bíblico completo escola bíblica dominical aula' },
+        { key: 'kids', title: 'Kids Cristão & Histórias Bíblicas', query: 'histórias bíblicas infantil música gospel crianças' },
+      ];
+
+      const paraVoceQuery = artists[0]
+        ? `${artists[0]} pregação louvor cristão semelhantes`
+        : 'estudo bíblico louvor adoração devocional cristão brasil';
+
+      const [paraVoceRaw, ...secResults] = await Promise.all([
+        safeSearch(paraVoceQuery),
+        ...sections.map((s) =>
+          safeSearch(s.query).then((list) => ({
+            key: s.key,
+            videos: rankChristian(
+              list.filter((v) => v.videoId && !exclude.has(v.videoId)).map((v) => mapVideo(v, s.title)),
+              duration
+            ).slice(0, 12),
+          }))
+        ),
+      ]);
+
+      const paraVoce = rankChristian(
+        paraVoceRaw.filter((v) => v.videoId && !exclude.has(v.videoId)).map((v) => mapVideo(v, 'Para Você')),
+        duration
+      ).slice(0, 16);
+
+      const sectionData: Record<string, any[]> = {};
+      secResults.forEach((s) => {
+        sectionData[s.key] = s.videos;
+      });
+
+      res.json({ paraVoce, sections: sectionData });
+    } catch {
+      res.status(500).json({ error: 'Falha ao carregar recomendações' });
+    }
+  });
+
+  app.get('/api/channel', async (req, res) => {
+    try {
+      const name = String(req.query.name || '').trim();
+      if (!name) return res.json({ channel: null, videos: [] });
+      const r = await ytSearch(`${name} canal`);
+      const videos = (r.videos || []).map((v) => mapVideo(v, 'Canal Cristão'));
+      res.json({
+        channel: {
+          id: name,
+          name: r.videos?.[0]?.author?.name || name,
+          avatar: r.videos?.[0] ? `https://i.ytimg.com/vi/${r.videos[0].videoId}/hqdefault.jpg` : '',
+          subscribers: 'Canal Cristão • YouTube',
+        },
+        videos,
+      });
+    } catch {
+      res.status(500).json({ error: 'Erro no canal', videos: [] });
+    }
+  });
+
+  if (process.env.NODE_ENV !== 'production') {
+    const vite = await createViteServer({ server: { middlewareMode: true }, appType: 'spa' });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.join(process.cwd(), 'dist');
+    app.use(express.static(distPath));
+    app.get('*all', (_req, res) => res.sendFile(path.join(distPath, 'index.html')));
+  }
+
+  app.listen(3000, '0.0.0.0', () => console.log('Server running on http://0.0.0.0:3000'));
+}
+
+startServer();
+```
+
+## `src/main.tsx` (desativar Service Worker no Capacitor nativo)
+```tsx
+import React from 'react';
+import ReactDOM from 'react-dom/client';
+import App from './App';
+import './index.css';
+import { isCapacitorNative } from './utils/native';
+
+if ('serviceWorker' in navigator) {
+  if (isCapacitorNative()) {
+    navigator.serviceWorker.getRegistrations().then((regs) => {
+      regs.forEach((r) => r.unregister());
+    });
+  }
+}
+
+ReactDOM.createRoot(document.getElementById('root')!).render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>
+);
+```
+
+## Motor de reprodução iOS nativo (`OblivionNativePlayer` em `AppDelegate.swift`)
+Injete automaticamente no workflow `.github/workflows/ios-build.yml` logo antes de `xcodebuild`:
+- Imports obrigatórios: `UIKit`, `WebKit`, `AVFoundation`, `MediaPlayer`, `Capacitor`.
+- `config.allowsInlineMediaPlayback = true`
+- `config.allowsPictureInPictureMediaPlayback = true`
+- `config.mediaTypesRequiringUserActionForPlayback = []`
+- Carregue o HTML da YouTube IFrame API com **`baseURL: URL(string: "https://com.app.oblivion")!`** e `<meta name="referrer" content="strict-origin-when-cross-origin">`.
+- CSS do HTML: `html, body, #player, iframe { margin:0; padding:0; width:100%!important; height:100%!important; background:#000; overflow:hidden; border:0; }`.
+- `playerVars`: `autoplay: 1, playsinline: 1, controls: 1, disablekb: 0, fs: 1, rel: 0, iv_load_policy: 3, modestbranding: 1, origin: 'https://com.app.oblivion'`.
+- Comandos aceitos via `window.webkit.messageHandlers.oblivionPlayer`:
+  - `load`, `play`, `pause`, `seek`, `volume`, `mute`, `unmute`, `rate`
+  - `nowPlaying` (`title`, `artist`, `album`, `artworkUrl`, `duration`, `currentTime`, `isPlaying`, `playbackRate`) → atualiza `MPNowPlayingInfoCenter.default().nowPlayingInfo`
+  - `setVideoMode` (`active`, `x`, `y`, `width`, `height`, `radius`) e `updateVideoRect` → converte o `rect` via `mainWebView.convert(localRect, to: capVC.view)` e move o **mesmo `playerWebView` vivo** para frente (`bringSubviewToFront`, `alpha = 1.0`, `isUserInteractionEnabled = true`, `cornerRadius = 24`) ou de volta para trás (`insertSubview(pwv, at: 0)`, `alpha = 0.01`, `isUserInteractionEnabled = false`).
+- Eventos enviados de volta para o React via `window.dispatchEvent(new CustomEvent('oblivion-player-event', { detail }))`:
+  - `apiReady`, `ready`, `state` (com `inForeground`), `time` (`currentTime`, `duration`), `error` (`code`), `remote` (`play`, `pause`, `next`, `previous`, `seek`).
+- Emita `window.dispatchEvent(new Event('oblivion-native-ready'))` ao anexar o handler no `mainWebView`.
+- Chame `OblivionNativePlayer.shared.handleEnterBackground()` em `applicationWillResignActive` e `applicationDidEnterBackground`, reativando `AVAudioSession` e disparando `window.__oblivionPlay()` em `0ms, 150ms, 450ms, 900ms` quando `shouldBePlaying == true`.
+- Trate `AVAudioSession.interruptionNotification` para retomar automaticamente após ligações/Siri/alarmes.
+- Valide `AppDelegate.swift` com `xcrun swiftc -parse ios/App/App/AppDelegate.swift` antes do `xcodebuild`.
+
+## `HiddenYouTubeEngine.tsx` & `FullPlayerModal.tsx`
+- **`HiddenYouTubeEngine.tsx`**:
+  - Detecta o bridge nativo iOS com estado React + listener de `oblivion-native-ready` + polling curto de fallback (2.5s).
+  - Envia `nowPlaying` sempre que a faixa, estado de play/pause ou velocidade mudar.
+  - Ouve comandos `remote` da Tela de Bloqueio / Central de Controle (`play`, `pause`, `next`, `previous`, `seek`).
+  - Limita erros consecutivos (`MAX_CONSECUTIVE_ERRORS = 2`) pausando para evitar pulo infinito.
+  - Usa áudio WAV silencioso keep-alive **apenas na versão web**.
+- **`FullPlayerModal.tsx`**:
+  - Ao tocar no botão **PiP** no app nativo (iOS/Android), alterna diretamente `setIsVideoModeActive(prev => !prev)` sem nunca criar `canvas.captureStream()`.
+  - Quando `hasIosBridge && isFullPlayerOpen && isVideoModeActive && !anyOverlayOpen`, renderiza uma `<div ref={videoSlotRef} className="w-full aspect-video rounded-3xl ..." />` e envia `setVideoMode` / `updateVideoRect` (atualizado em `resize`, `scroll` e `ResizeObserver`).
+  - Quando qualquer modal/drawer abre (fila, compartilhar, timer, playlist, economia de bateria, menu de velocidade, canal) ou o player é fechado, recolhe o `WKWebView` nativo automaticamente (`active: false`) mantendo o áudio contínuo.
+  - Mantém botões completos: velocidade (`0.5x` a `2x`), Sleep Timer, Fila, Economia de Bateria (tela preta OLED), Compartilhar, Favoritar, Adicionar à Playlist, Canal do Criador e Vídeo/PiP.
+
+---
+
+# 5. INTERFACE E EXPERIÊNCIA (UI/UX)
+
+- Tema padrão **AMOLED preto absoluto (`#000000`)** com suporte a tema escuro e claro + 5 cores de destaque (ex.: Dourado Esperança, Violeta, Ciano, Esmeralda, Rosa).
+- **Home (`HomeView.tsx`)**:
+  - Barra horizontal de **filtros de duração** no topo (`Todos`, `≤ 5 min`, `5–20 min`, `20–60 min`, `60+ min`) que recarrega/filtra todas as seções.
+  - Carrossel/grade com miniatura, badge de duração formatada, título, canal e botão rápido de tocar/adicionar à fila.
+  - Botão de atualizar recomendações.
+- **Busca (`SearchView.tsx`)**:
+  - Input com busca instantânea + colar link do YouTube.
+  - **Filtro de duração** (`Todos`, `Curtos`, `Médios`, `Longos`, `Estudos 60+ min`).
+  - **Chips rápidos de tópicos cristãos** (`Estudo Bíblico`, `Casamento`, `Filhos`, `Oração`, `Louvor`, `Harpa Cristã`, `Devocional`, `Salmos`, `Romanos`, `Apocalipse`, `Finanças`, `Testemunhos`, `Teologia`, `Podcasts`, etc.).
+  - Histórico de pesquisas recentes gerenciável.
+- **Biblioteca (`LibraryView.tsx`)**: Favoritos, Playlists criadas pelo usuário (com criação/renomeação/exclusão), Histórico de reprodução e Canais cristãos seguidos.
+- **Configurações (`SettingsView.tsx`)**: Tema, cor de destaque, limpeza de histórico/buscas, informações do app.
+
+---
+
+# 6. PIPELINE CI/CD (GITHUB ACTIONS)
+
+## `.github/workflows/ios-build.yml`
+- Runner padrão: **`macos-15-intel`** (com opção de escolha no `workflow_dispatch` entre `macos-15-intel`, `macos-latest`, `macos-15`).
+- Permissões: `contents: write`.
+- Etapas:
+  1. `actions/checkout` + `actions/setup-node` (Node 22).
+  2. `rm -rf node_modules package-lock.json && npm install --legacy-peer-deps --include=optional` (contorno macOS rollup).
+  3. `npx vite build`.
+  4. Garantir CocoaPods (`brew install cocoapods` se necessário).
+  5. `npx cap add ios` (se não existir).
+  6. Patch idempotente no `ios/App/Podfile`: `platform :ios, '15.0'` e um único `post_install` definindo `IPHONEOS_DEPLOYMENT_TARGET = '15.0'`, `CODE_SIGNING_ALLOWED = 'NO'`, `CODE_SIGNING_REQUIRED = 'NO'`, `EXPANDED_CODE_SIGN_IDENTITY = ''`, `CODE_SIGN_IDENTITY = ''`, `ENABLE_USER_SCRIPT_SANDBOXING = 'NO'`.
+  7. `npx cap sync ios` com validação de `ios/App/App/public/index.html` e ausência de `server.url`.
+  8. Configurar `Info.plist` (`UIBackgroundModes: ['audio']`, `CFBundleDisplayName`, `CFBundleIdentifier`, `CFBundleVersion`), gerar `AppIcon` 1024×1024 e `LaunchScreen.storyboard` preto, e aplicar o patch `OblivionNativePlayer` em `AppDelegate.swift` + validar com `xcrun swiftc -parse`.
+  9. Suporte opcional a build **assinado** via Secrets (`IOS_BUILD_CERTIFICATE_BASE64`, `IOS_P12_PASSWORD`, `IOS_PROVISION_PROFILE_BASE64`, `IOS_DEVELOPMENT_TEAM`, `IOS_KEYCHAIN_PASSWORD`, `IOS_EXPORT_METHOD`); sem os secrets, compilar unsigned com `xcodebuild ... CODE_SIGNING_ALLOWED=NO`.
+  10. Empacotar `Payload/<App>.app` usando `ditto -c -k --sequesterRsrc --keepParent Payload <App>-unsigned.ipa`.
+  11. Validar com `test -s`, `unzip -t`, `unzip -l`, existência de `Payload/*.app/Info.plist`, `CFBundleIdentifier`, executável e `public/index.html`.
+  12. Publicar o `.ipa` individualmente em `/releases/latest` com `softprops/action-gh-release@v2` (`make_latest: "true"`) + upload secundário como artifact.
+  - **Importante:** nunca colocar `${{ runner.temp }}` no bloco `env:` do job (usar `RUNNER_TEMP` dentro do `run:`).
+
+## `.github/workflows/build-apk.yml`
+- Runner: `ubuntu-latest`, `actions/setup-java` (Temurin 17), `npm install --legacy-peer-deps`, `npm run build`, instalar `@capacitor/android@6`, `npx cap add android` / `npx cap sync android`, atualizar `versionCode` com `${{ github.run_number }}`, rodar `./gradlew assembleDebug --no-daemon`, validar `android/app/src/main/assets/public/index.html` sem `server.url`, e publicar o `.apk` na release `android-latest` (`--clobber`) + artifact.
+
+Implemente todos os arquivos diretamente de forma limpa, modular e funcional, mantendo `npm run build` e `tsc --noEmit` passando sem erros.

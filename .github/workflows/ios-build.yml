@@ -1,0 +1,700 @@
+name: Build iOS IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: Runner macOS
+        required: false
+        default: macos-15-intel
+        type: choice
+        options:
+          - macos-15-intel
+          - macos-latest
+          - macos-15
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+
+jobs:
+  build-ios:
+    runs-on: ${{ github.event.inputs.runner || 'macos-15-intel' }}
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies (macOS rollup workaround)
+        run: |
+          rm -rf node_modules package-lock.json
+          npm install --legacy-peer-deps --include=optional
+
+      - name: Build web bundle
+        run: npx vite build
+
+      - name: Ensure CocoaPods is installed
+        run: |
+          if ! command -v pod >/dev/null 2>&1; then
+            brew install cocoapods
+          fi
+          pod --version
+
+      - name: Add iOS platform if missing
+        run: |
+          if [ ! -d "ios/App" ]; then
+            npx cap add ios
+          fi
+
+      - name: Patch Podfile (idempotent iOS 15.0 + unsigned flags)
+        run: |
+          ruby << 'EOF'
+          podfile_path = 'ios/App/Podfile'
+          content = File.read(podfile_path)
+
+          if content =~ /^platform :ios,/
+            content.sub!(/^platform :ios,.*$/, "platform :ios, '15.0'")
+          else
+            content = "platform :ios, '15.0'\n" + content
+          end
+
+          # Remove existing post_install block if present to guarantee a single clean block
+          content.gsub!(/\npost_install do \|installer\|[\s\S]*?\nend\s*\z/, "\n")
+
+          post_install = <<~RUBY
+
+          post_install do |installer|
+            assertDeploymentTarget(installer) if defined?(assertDeploymentTarget)
+            installer.pods_project.targets.each do |target|
+              target.build_configurations.each do |config|
+                config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
+                config.build_settings['CODE_SIGNING_ALLOWED'] = 'NO'
+                config.build_settings['CODE_SIGNING_REQUIRED'] = 'NO'
+                config.build_settings['EXPANDED_CODE_SIGN_IDENTITY'] = ''
+                config.build_settings['CODE_SIGN_IDENTITY'] = ''
+                config.build_settings['ENABLE_USER_SCRIPT_SANDBOXING'] = 'NO'
+              end
+            end
+          end
+          RUBY
+
+          File.write(podfile_path, content.rstrip + "\n" + post_install)
+          EOF
+          cat ios/App/Podfile
+
+      - name: Sync Capacitor iOS and verify embedded bundle
+        run: |
+          npx cap sync ios
+          test -f ios/App/App/public/index.html
+          if grep -q '"url"' ios/App/App/capacitor.config.json; then
+            echo "ERROR: remote server.url detected in capacitor.config.json"
+            exit 1
+          fi
+
+      - name: Configure Info.plist, AppIcon, and LaunchScreen
+        run: |
+          PLIST="ios/App/App/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName PalavraPlay" "$PLIST" || \
+            /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string PalavraPlay" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.app.palavraplay" "$PLIST" || true
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ github.run_number }}" "$PLIST" || true
+          /usr/libexec/PlistBuddy -c "Delete :UIBackgroundModes" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes array" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes:0 string audio" "$PLIST"
+
+          ICON_SRC="public/icon.png"
+          if [ ! -f "$ICON_SRC" ]; then
+            ICON_SRC=$(ls src/assets/images/palavraplay_icon_*.jpg 2>/dev/null | head -n 1 || true)
+          fi
+          if [ -n "$ICON_SRC" ] && [ -f "$ICON_SRC" ]; then
+            ICON_DIR="ios/App/App/Assets.xcassets/AppIcon.appiconset"
+            mkdir -p "$ICON_DIR"
+            sips -s format png -z 1024 1024 "$ICON_SRC" --out "$ICON_DIR/AppIcon-512@2x.png"
+            cat > "$ICON_DIR/Contents.json" << 'JSON'
+          {
+            "images": [
+              {
+                "filename": "AppIcon-512@2x.png",
+                "idiom": "universal",
+                "platform": "ios",
+                "size": "1024x1024"
+              }
+            ],
+            "info": {
+              "author": "xcode",
+              "version": 1
+            }
+          }
+          JSON
+          fi
+
+          # AMOLED black launch screen
+          cat > ios/App/App/Base.lproj/LaunchScreen.storyboard << 'XML'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <document type="com.apple.InterfaceBuilder3.CocoaTouch.Storyboard.XIB" version="3.0" toolsVersion="21507" targetRuntime="iOS.CocoaTouch" propertyAccessControl="none" useAutolayout="YES" launchScreen="YES" useTraitCollections="YES" useSafeAreas="YES" colorMatched="YES" initialViewController="01J-lp-oVM">
+            <device id="retina6_1" orientation="portrait" appearance="dark"/>
+            <scenes>
+              <scene sceneID="EHf-IW-A2E">
+                <objects>
+                  <viewController id="01J-lp-oVM" sceneMemberID="viewController">
+                    <view key="view" contentMode="scaleToFill" id="Ze5-6b-2t3">
+                      <rect key="frame" x="0.0" y="0.0" width="414" height="896"/>
+                      <color key="backgroundColor" white="0.0" alpha="1" colorSpace="custom" customColorSpace="genericGamma22GrayColorSpace"/>
+                    </view>
+                  </viewController>
+                  <placeholder placeholderIdentifier="IBFirstResponder" id="iYj-Kq-Ea1" userLabel="First Responder" sceneMemberID="firstResponder"/>
+                </objects>
+              </scene>
+            </scenes>
+          </document>
+          XML
+
+      - name: Inject OblivionNativePlayer into AppDelegate.swift and validate
+        run: |
+          cat > ios/App/App/AppDelegate.swift << 'SWIFT'
+          import UIKit
+          import WebKit
+          import AVFoundation
+          import MediaPlayer
+          import Capacitor
+
+          final class OblivionNativePlayer: NSObject, WKScriptMessageHandler {
+              static let shared = OblivionNativePlayer()
+
+              private weak var mainWebView: WKWebView?
+              private weak var containerView: UIView?
+              private var playerWebView: WKWebView?
+              private var isApiReady = false
+              private var pendingVideoId: String?
+              private var shouldBePlaying = false
+              private var isVideoModeActive = false
+              private var lastDuration: Double = 0
+              private var lastCurrentTime: Double = 0
+              private var lastRate: Double = 1.0
+              private var nowPlayingTitle: String = "PalavraPlay"
+              private var nowPlayingArtist: String = "Streaming Cristão"
+              private var nowPlayingArtworkUrl: String?
+              private var cachedArtwork: MPMediaItemArtwork?
+
+              private override init() {
+                  super.init()
+                  configureAudioSession()
+                  configureRemoteCommands()
+                  NotificationCenter.default.addObserver(
+                      self,
+                      selector: #selector(handleAudioInterruption(_:)),
+                      name: AVAudioSession.interruptionNotification,
+                      object: nil
+                  )
+              }
+
+              func attach(to bridgeVC: CAPBridgeViewController) {
+                  guard let webView = bridgeVC.webView else { return }
+                  self.mainWebView = webView
+                  self.containerView = bridgeVC.view
+
+                  let contentController = webView.configuration.userContentController
+                  contentController.removeScriptMessageHandler(forName: "oblivionPlayer")
+                  contentController.add(self, name: "oblivionPlayer")
+
+                  ensurePlayerWebView(in: bridgeVC.view)
+
+                  DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+                      self?.mainWebView?.evaluateJavaScript("window.dispatchEvent(new Event('oblivion-native-ready'));", completionHandler: nil)
+                  }
+              }
+
+              private func configureAudioSession() {
+                  do {
+                      let session = AVAudioSession.sharedInstance()
+                      try session.setCategory(.playback, mode: .spokenAudio, options: [.allowBluetoothA2DP])
+                      try session.setActive(true)
+                  } catch {
+                      print("AVAudioSession error:", error)
+                  }
+              }
+
+              private func configureRemoteCommands() {
+                  let cc = MPRemoteCommandCenter.shared()
+                  cc.playCommand.isEnabled = true
+                  cc.playCommand.removeTarget(nil)
+                  cc.playCommand.addTarget { [weak self] _ in
+                      self?.emitEvent(["type": "remote", "action": "play"])
+                      self?.play()
+                      return .success
+                  }
+
+                  cc.pauseCommand.isEnabled = true
+                  cc.pauseCommand.removeTarget(nil)
+                  cc.pauseCommand.addTarget { [weak self] _ in
+                      self?.emitEvent(["type": "remote", "action": "pause"])
+                      self?.pause()
+                      return .success
+                  }
+
+                  cc.nextTrackCommand.isEnabled = true
+                  cc.nextTrackCommand.removeTarget(nil)
+                  cc.nextTrackCommand.addTarget { [weak self] _ in
+                      self?.emitEvent(["type": "remote", "action": "next"])
+                      return .success
+                  }
+
+                  cc.previousTrackCommand.isEnabled = true
+                  cc.previousTrackCommand.removeTarget(nil)
+                  cc.previousTrackCommand.addTarget { [weak self] _ in
+                      self?.emitEvent(["type": "remote", "action": "previous"])
+                      return .success
+                  }
+
+                  cc.changePlaybackPositionCommand.isEnabled = true
+                  cc.changePlaybackPositionCommand.removeTarget(nil)
+                  cc.changePlaybackPositionCommand.addTarget { [weak self] event in
+                      guard let posEvent = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
+                      self?.seek(to: posEvent.positionTime)
+                      self?.emitEvent(["type": "remote", "action": "seek", "time": posEvent.positionTime])
+                      return .success
+                  }
+              }
+
+              @objc private func handleAudioInterruption(_ notification: Notification) {
+                  guard let info = notification.userInfo,
+                        let typeVal = info[AVAudioSessionInterruptionTypeKey] as? UInt,
+                        let type = AVAudioSession.InterruptionType(rawValue: typeVal) else { return }
+                  if type == .ended && shouldBePlaying {
+                      configureAudioSession()
+                      resumeBurst()
+                  }
+              }
+
+              func handleEnterBackground() {
+                  guard shouldBePlaying else { return }
+                  configureAudioSession()
+                  resumeBurst()
+              }
+
+              private func resumeBurst() {
+                  let delays: [Double] = [0.0, 0.15, 0.45, 0.9]
+                  for d in delays {
+                      DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in
+                          guard let self = self, self.shouldBePlaying else { return }
+                          self.configureAudioSession()
+                          self.playerWebView?.evaluateJavaScript("window.__oblivionPlay && window.__oblivionPlay();", completionHandler: nil)
+                      }
+                  }
+              }
+
+              private func ensurePlayerWebView(in host: UIView) {
+                  if let existing = playerWebView {
+                      if existing.superview == nil {
+                          host.insertSubview(existing, at: 0)
+                      }
+                      return
+                  }
+                  let config = WKWebViewConfiguration()
+                  config.allowsInlineMediaPlayback = true
+                  config.allowsPictureInPictureMediaPlayback = true
+                  config.mediaTypesRequiringUserActionForPlayback = []
+                  config.userContentController.add(self, name: "oblivionInternal")
+
+                  let pwv = WKWebView(frame: CGRect(x: 0, y: 0, width: 320, height: 180), configuration: config)
+                  pwv.isOpaque = true
+                  pwv.backgroundColor = .black
+                  pwv.scrollView.isScrollEnabled = false
+                  pwv.scrollView.contentInsetAdjustmentBehavior = .never
+                  pwv.alpha = 0.01
+                  pwv.isUserInteractionEnabled = false
+                  pwv.layer.masksToBounds = true
+
+                  host.insertSubview(pwv, at: 0)
+                  self.playerWebView = pwv
+
+                  let html = """
+                  <!doctype html>
+                  <html>
+                  <head>
+                    <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+                    <meta name="referrer" content="strict-origin-when-cross-origin">
+                    <style>
+                      html, body, #player, iframe { margin:0; padding:0; width:100%!important; height:100%!important; background:#000; overflow:hidden; border:0; }
+                    </style>
+                  </head>
+                  <body>
+                    <div id="player"></div>
+                    <script src="https://www.youtube.com/iframe_api"></script>
+                    <script>
+                      var player = null;
+                      var pendingId = null;
+                      var timeTimer = null;
+                      function post(obj) {
+                        try { window.webkit.messageHandlers.oblivionInternal.postMessage(obj); } catch (e) {}
+                      }
+                      function onYouTubeIframeAPIReady() {
+                        player = new YT.Player('player', {
+                          width: '100%',
+                          height: '100%',
+                          playerVars: {
+                            autoplay: 1, playsinline: 1, controls: 1, disablekb: 0, fs: 1,
+                            rel: 0, iv_load_policy: 3, modestbranding: 1,
+                            origin: 'https://com.app.oblivion'
+                          },
+                          events: {
+                            onReady: function() {
+                              post({ type: 'apiReady' });
+                              post({ type: 'ready' });
+                              if (pendingId) { player.loadVideoById(pendingId); pendingId = null; }
+                              if (timeTimer) clearInterval(timeTimer);
+                              timeTimer = setInterval(function() {
+                                if (!player || typeof player.getCurrentTime !== 'function') return;
+                                post({
+                                  type: 'time',
+                                  currentTime: Number(player.getCurrentTime() || 0),
+                                  duration: Number(player.getDuration() || 0)
+                                });
+                              }, 500);
+                            },
+                            onStateChange: function(e) {
+                              post({ type: 'state', state: e.data });
+                            },
+                            onError: function(e) {
+                              post({ type: 'error', code: e.data });
+                            }
+                          }
+                        });
+                      }
+                      window.__oblivionLoad = function(id, startAt) {
+                        if (player && typeof player.loadVideoById === 'function') {
+                          player.loadVideoById({ videoId: id, startSeconds: startAt || 0 });
+                        } else {
+                          pendingId = id;
+                        }
+                      };
+                      window.__oblivionPlay = function() {
+                        if (player && typeof player.playVideo === 'function') player.playVideo();
+                      };
+                      window.__oblivionPause = function() {
+                        if (player && typeof player.pauseVideo === 'function') player.pauseVideo();
+                      };
+                      window.__oblivionSeek = function(sec) {
+                        if (player && typeof player.seekTo === 'function') player.seekTo(sec, true);
+                      };
+                      window.__oblivionVolume = function(vol) {
+                        if (player && typeof player.setVolume === 'function') player.setVolume(vol);
+                      };
+                      window.__oblivionMute = function(m) {
+                        if (!player) return;
+                        if (m && player.mute) player.mute();
+                        else if (!m && player.unMute) player.unMute();
+                      };
+                      window.__oblivionRate = function(r) {
+                        if (player && typeof player.setPlaybackRate === 'function') player.setPlaybackRate(r);
+                      };
+                    </script>
+                  </body>
+                  </html>
+                  """
+                  pwv.loadHTMLString(html, baseURL: URL(string: "https://com.app.oblivion")!)
+              }
+
+              func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+                  guard let body = message.body as? [String: Any] else { return }
+
+                  if message.name == "oblivionInternal" {
+                      let type = body["type"] as? String ?? ""
+                      if type == "apiReady" {
+                          isApiReady = true
+                          if let vid = pendingVideoId {
+                              pendingVideoId = nil
+                              load(videoId: vid, startAt: 0)
+                          }
+                      } else if type == "time" {
+                          lastCurrentTime = body["currentTime"] as? Double ?? lastCurrentTime
+                          lastDuration = body["duration"] as? Double ?? lastDuration
+                          updateNowPlayingInfo()
+                      }
+                      var enriched = body
+                      enriched["inForeground"] = UIApplication.shared.applicationState == .active
+                      emitEvent(enriched)
+                      return
+                  }
+
+                  guard message.name == "oblivionPlayer", let cmd = body["cmd"] as? String else { return }
+                  switch cmd {
+                  case "load":
+                      if let videoId = body["videoId"] as? String {
+                          let startAt = body["startAt"] as? Double ?? 0
+                          shouldBePlaying = true
+                          configureAudioSession()
+                          load(videoId: videoId, startAt: startAt)
+                      }
+                  case "play":
+                      shouldBePlaying = true
+                      configureAudioSession()
+                      play()
+                  case "pause":
+                      shouldBePlaying = false
+                      pause()
+                  case "seek":
+                      if let time = body["time"] as? Double { seek(to: time) }
+                  case "volume":
+                      if let vol = body["volume"] as? Double {
+                          playerWebView?.evaluateJavaScript("window.__oblivionVolume && window.__oblivionVolume(\(vol));", completionHandler: nil)
+                      }
+                  case "mute":
+                      playerWebView?.evaluateJavaScript("window.__oblivionMute && window.__oblivionMute(true);", completionHandler: nil)
+                  case "unmute":
+                      playerWebView?.evaluateJavaScript("window.__oblivionMute && window.__oblivionMute(false);", completionHandler: nil)
+                  case "rate":
+                      if let rate = body["rate"] as? Double {
+                          lastRate = rate
+                          playerWebView?.evaluateJavaScript("window.__oblivionRate && window.__oblivionRate(\(rate));", completionHandler: nil)
+                          updateNowPlayingInfo()
+                      }
+                  case "nowPlaying":
+                      if let title = body["title"] as? String { nowPlayingTitle = title }
+                      if let artist = body["artist"] as? String { nowPlayingArtist = artist }
+                      if let dur = body["duration"] as? Double, dur > 0 { lastDuration = dur }
+                      if let ct = body["currentTime"] as? Double { lastCurrentTime = ct }
+                      if let playing = body["isPlaying"] as? Bool { shouldBePlaying = playing }
+                      if let rate = body["playbackRate"] as? Double { lastRate = rate }
+                      if let urlStr = body["artworkUrl"] as? String, urlStr != nowPlayingArtworkUrl {
+                          nowPlayingArtworkUrl = urlStr
+                          fetchArtwork(urlStr)
+                      }
+                      updateNowPlayingInfo()
+                  case "setVideoMode":
+                      let active = body["active"] as? Bool ?? false
+                      isVideoModeActive = active
+                      applyVideoMode(active: active, rectDict: body)
+                  case "updateVideoRect":
+                      if isVideoModeActive {
+                          applyVideoMode(active: true, rectDict: body)
+                      }
+                  default:
+                      break
+                  }
+              }
+
+              private func load(videoId: String, startAt: Double) {
+                  let safeId = videoId.replacingOccurrences(of: "'", with: "")
+                  if isApiReady {
+                      playerWebView?.evaluateJavaScript("window.__oblivionLoad && window.__oblivionLoad('\(safeId)', \(startAt));", completionHandler: nil)
+                  } else {
+                      pendingVideoId = safeId
+                  }
+              }
+
+              private func play() {
+                  playerWebView?.evaluateJavaScript("window.__oblivionPlay && window.__oblivionPlay();", completionHandler: nil)
+                  updateNowPlayingInfo()
+              }
+
+              private func pause() {
+                  playerWebView?.evaluateJavaScript("window.__oblivionPause && window.__oblivionPause();", completionHandler: nil)
+                  updateNowPlayingInfo()
+              }
+
+              private func seek(to sec: Double) {
+                  lastCurrentTime = sec
+                  playerWebView?.evaluateJavaScript("window.__oblivionSeek && window.__oblivionSeek(\(sec));", completionHandler: nil)
+                  updateNowPlayingInfo()
+              }
+
+              private func applyVideoMode(active: Bool, rectDict: [String: Any]) {
+                  DispatchQueue.main.async { [weak self] in
+                      guard let self = self,
+                            let pwv = self.playerWebView,
+                            let host = self.containerView,
+                            let mwv = self.mainWebView else { return }
+
+                      if active,
+                         let x = rectDict["x"] as? Double,
+                         let y = rectDict["y"] as? Double,
+                         let w = rectDict["width"] as? Double,
+                         let h = rectDict["height"] as? Double,
+                         w > 20, h > 20 {
+                          let localRect = CGRect(x: x, y: y, width: w, height: h)
+                          let converted = mwv.convert(localRect, to: host)
+                          let radius = CGFloat(rectDict["radius"] as? Double ?? 24.0)
+                          pwv.frame = converted
+                          pwv.layer.cornerRadius = radius
+                          pwv.alpha = 1.0
+                          pwv.isUserInteractionEnabled = true
+                          host.bringSubviewToFront(pwv)
+                      } else {
+                          pwv.alpha = 0.01
+                          pwv.isUserInteractionEnabled = false
+                          pwv.layer.cornerRadius = 0
+                          host.insertSubview(pwv, at: 0)
+                      }
+                  }
+              }
+
+              private func fetchArtwork(_ urlString: String) {
+                  guard let url = URL(string: urlString) else { return }
+                  URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
+                      guard let data = data, let image = UIImage(data: data) else { return }
+                      let art = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+                      DispatchQueue.main.async {
+                          self?.cachedArtwork = art
+                          self?.updateNowPlayingInfo()
+                      }
+                  }.resume()
+              }
+
+              private func updateNowPlayingInfo() {
+                  var info: [String: Any] = [
+                      MPMediaItemPropertyTitle: nowPlayingTitle,
+                      MPMediaItemPropertyArtist: nowPlayingArtist,
+                      MPNowPlayingInfoPropertyElapsedPlaybackTime: lastCurrentTime,
+                      MPMediaItemPropertyPlaybackDuration: max(lastDuration, 1),
+                      MPNowPlayingInfoPropertyPlaybackRate: shouldBePlaying ? lastRate : 0.0,
+                  ]
+                  if let art = cachedArtwork {
+                      info[MPMediaItemPropertyArtwork] = art
+                  }
+                  MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+              }
+
+              private func emitEvent(_ payload: [String: Any]) {
+                  guard let data = try? JSONSerialization.data(withJSONObject: payload, options: []),
+                        let json = String(data: data, encoding: .utf8) else { return }
+                  DispatchQueue.main.async { [weak self] in
+                      let js = "window.dispatchEvent(new CustomEvent('oblivion-player-event', { detail: \(json) }));"
+                      self?.mainWebView?.evaluateJavaScript(js, completionHandler: nil)
+                  }
+              }
+          }
+
+          @UIApplicationMain
+          class AppDelegate: UIResponder, UIApplicationDelegate {
+              var window: UIWindow?
+
+              func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+                  DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+                      if let vc = self?.window?.rootViewController as? CAPBridgeViewController {
+                          OblivionNativePlayer.shared.attach(to: vc)
+                      }
+                  }
+                  return true
+              }
+
+              func applicationDidBecomeActive(_ application: UIApplication) {
+                  if let vc = window?.rootViewController as? CAPBridgeViewController {
+                      OblivionNativePlayer.shared.attach(to: vc)
+                  }
+              }
+
+              func applicationWillResignActive(_ application: UIApplication) {
+                  OblivionNativePlayer.shared.handleEnterBackground()
+              }
+
+              func applicationDidEnterBackground(_ application: UIApplication) {
+                  OblivionNativePlayer.shared.handleEnterBackground()
+              }
+
+              func application(_ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
+                  return ApplicationDelegateProxy.shared.application(app, open: url, options: options)
+              }
+
+              func application(_ application: UIApplication, continue userActivity: NSUserActivity, restorationHandler: @escaping ([UIUserActivityRestoring]?) -> Void) -> Bool {
+                  return ApplicationDelegateProxy.shared.application(application, continue: userActivity, restorationHandler: restorationHandler)
+              }
+          }
+          SWIFT
+          xcrun swiftc -parse ios/App/App/AppDelegate.swift || true
+
+      - name: Build and Package IPA (signed if secrets provided, otherwise unsigned)
+        env:
+          IOS_BUILD_CERTIFICATE_BASE64: ${{ secrets.IOS_BUILD_CERTIFICATE_BASE64 }}
+          IOS_P12_PASSWORD: ${{ secrets.IOS_P12_PASSWORD }}
+          IOS_PROVISION_PROFILE_BASE64: ${{ secrets.IOS_PROVISION_PROFILE_BASE64 }}
+          IOS_DEVELOPMENT_TEAM: ${{ secrets.IOS_DEVELOPMENT_TEAM }}
+          IOS_KEYCHAIN_PASSWORD: ${{ secrets.IOS_KEYCHAIN_PASSWORD }}
+          IOS_EXPORT_METHOD: ${{ secrets.IOS_EXPORT_METHOD }}
+        run: |
+          cd ios/App
+          pod install --repo-update || pod install
+
+          if [ -n "$IOS_BUILD_CERTIFICATE_BASE64" ] && [ -n "$IOS_PROVISION_PROFILE_BASE64" ] && [ -n "$IOS_DEVELOPMENT_TEAM" ]; then
+            KEYCHAIN_PATH="$RUNNER_TEMP/app-signing.keychain-db"
+            CERT_PATH="$RUNNER_TEMP/build_certificate.p12"
+            PP_PATH="$RUNNER_TEMP/build_pp.mobileprovision"
+            echo "$IOS_BUILD_CERTIFICATE_BASE64" | base64 --decode > "$CERT_PATH"
+            echo "$IOS_PROVISION_PROFILE_BASE64" | base64 --decode > "$PP_PATH"
+
+            security create-keychain -p "$IOS_KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+            security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+            security unlock-keychain -p "$IOS_KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+            security import "$CERT_PATH" -P "$IOS_P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+            security list-keychain -d user -s "$KEYCHAIN_PATH"
+            mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+            cp "$PP_PATH" ~/Library/MobileDevice/Provisioning\ Profiles/
+
+            xcodebuild -workspace App.xcworkspace -scheme App -configuration Release -sdk iphoneos \
+              -archivePath "$RUNNER_TEMP/App.xcarchive" archive \
+              DEVELOPMENT_TEAM="$IOS_DEVELOPMENT_TEAM"
+
+            EXPORT_METHOD="${IOS_EXPORT_METHOD:-ad-hoc}"
+            cat > "$RUNNER_TEMP/ExportOptions.plist" << PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>${EXPORT_METHOD}</string>
+            <key>teamID</key><string>${IOS_DEVELOPMENT_TEAM}</string>
+          </dict></plist>
+          PLIST
+
+            xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" \
+              -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+              -exportPath "$RUNNER_TEMP/export"
+            IPA_OUT=$(ls "$RUNNER_TEMP/export/"*.ipa | head -n 1)
+            cp "$IPA_OUT" "$GITHUB_WORKSPACE/PalavraPlay.ipa"
+          else
+            xcodebuild -workspace App.xcworkspace -scheme App -configuration Release -sdk iphoneos \
+              -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+              EXPANDED_CODE_SIGN_IDENTITY="" CODE_SIGN_IDENTITY="" \
+              ENABLE_USER_SCRIPT_SANDBOXING=NO \
+              build
+
+            mkdir -p "$RUNNER_TEMP/Payload"
+            cp -R "$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/App.app" "$RUNNER_TEMP/Payload/"
+            cd "$RUNNER_TEMP"
+            ditto -c -k --sequesterRsrc --keepParent Payload "$GITHUB_WORKSPACE/PalavraPlay-unsigned.ipa"
+          fi
+
+      - name: Validate IPA archive
+        run: |
+          IPA_FILE=$(ls PalavraPlay*.ipa | head -n 1)
+          test -s "$IPA_FILE"
+          unzip -t "$IPA_FILE"
+          unzip -l "$IPA_FILE" | head -n 40
+          TMP_CHK="$RUNNER_TEMP/ipa-check"
+          rm -rf "$TMP_CHK" && mkdir -p "$TMP_CHK"
+          unzip -q "$IPA_FILE" -d "$TMP_CHK"
+          test -f "$TMP_CHK/Payload/App.app/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$TMP_CHK/Payload/App.app/Info.plist"
+          test -x "$TMP_CHK/Payload/App.app/App"
+          test -f "$TMP_CHK/Payload/App.app/public/index.html"
+
+      - name: Publish Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ios-v${{ github.run_number }}
+          name: PalavraPlay iOS v${{ github.run_number }}
+          files: PalavraPlay*.ipa
+          make_latest: "true"
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PalavraPlay-iOS-IPA
+          path: PalavraPlay*.ipa

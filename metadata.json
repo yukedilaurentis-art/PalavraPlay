@@ -1,0 +1,6 @@
+{
+  "name": "PalavraPlay",
+  "description": "Streaming de áudio e vídeo 100% evangélico e cristão com player AMOLED, reprodução em segundo plano, modo vídeo YouTube e suporte nativo iOS/Android via Capacitor 6.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

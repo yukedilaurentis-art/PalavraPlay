@@ -1,0 +1,197 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-body: 'DM Sans', system-ui, -apple-system, sans-serif;
+    --accent-hex: #D4A853;
+    --accent-rgb: 212, 168, 83;
+    --surface-bg: #f6f6f7;
+    --surface-card: #ffffff;
+    --surface-elevated: #ececef;
+    --surface-border: rgba(24, 24, 27, 0.08);
+    --text-primary: #09090b;
+    --text-secondary: #52525b;
+    --text-muted: #71717a;
+    --mobile-nav-height: 65px;
+  }
+
+  html.dark {
+    --surface-bg: #111113;
+    --surface-card: #18181b;
+    --surface-elevated: #222226;
+    --surface-border: rgba(255, 255, 255, 0.08);
+    --text-primary: #f4f4f5;
+    --text-secondary: #a1a1aa;
+    --text-muted: #71717a;
+  }
+
+  html.dark.amoled {
+    --surface-bg: #000000;
+    --surface-card: #0c0c0e;
+    --surface-elevated: #16161a;
+    --surface-border: rgba(255, 255, 255, 0.09);
+    --text-primary: #fafafa;
+    --text-secondary: #a1a1aa;
+    --text-muted: #71717a;
+  }
+
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    font-family: var(--font-body);
+    background-color: var(--surface-bg);
+    color: var(--text-primary);
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    touch-action: manipulation;
+    overscroll-behavior-y: none;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    touch-action: manipulation;
+  }
+
+  /* Prevent iOS Safari automatic zoom on focused inputs */
+  @media (max-width: 767px) {
+    input:not([type='range']),
+    select,
+    textarea {
+      font-size: 16px !important;
+    }
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+/* Custom utility tokens synced with active theme mode */
+.bg-app {
+  background-color: var(--surface-bg);
+}
+
+.bg-card {
+  background-color: var(--surface-card);
+}
+
+.bg-elevated {
+  background-color: var(--surface-elevated);
+}
+
+.border-subtle {
+  border-color: var(--surface-border);
+}
+
+.text-ink {
+  color: var(--text-primary);
+}
+
+.text-ink-secondary {
+  color: var(--text-secondary);
+}
+
+.text-ink-muted {
+  color: var(--text-muted);
+}
+
+.accent-bg {
+  background-color: var(--accent-hex);
+}
+
+.accent-text {
+  color: var(--accent-hex);
+}
+
+.accent-border {
+  border-color: var(--accent-hex);
+}
+
+.accent-soft-bg {
+  background-color: rgba(var(--accent-rgb), 0.14);
+}
+
+.accent-ring:focus-visible {
+  outline: 2px solid var(--accent-hex);
+  outline-offset: 2px;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.mini-player-pos {
+  bottom: calc(var(--mobile-nav-height, 65px) + env(safe-area-inset-bottom, 0px) + 8px);
+}
+
+.toast-safe-pos {
+  bottom: calc(var(--mobile-nav-height, 65px) + env(safe-area-inset-bottom, 0px) + 84px);
+}
+
+@media (min-width: 768px) {
+  .mini-player-pos {
+    bottom: 16px;
+  }
+
+  .toast-safe-pos {
+    bottom: 96px;
+  }
+}
+
+/* Subtle horizontal scrollbar for desktop carousels */
+@media (min-width: 1024px) {
+  .desktop-scroll::-webkit-scrollbar {
+    height: 6px;
+    width: 6px;
+  }
+  .desktop-scroll::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .desktop-scroll::-webkit-scrollbar-thumb {
+    background: rgba(161, 161, 170, 0.25);
+    border-radius: 999px;
+  }
+  .desktop-scroll::-webkit-scrollbar-thumb:hover {
+    background: rgba(161, 161, 170, 0.45);
+  }
+}
+
+/* Smooth reduced motion compliance */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
